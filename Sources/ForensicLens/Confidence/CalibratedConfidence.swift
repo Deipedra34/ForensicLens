@@ -60,6 +60,45 @@ public struct RegionAgreement: Sendable, Equatable, Codable {
     }
 }
 
+/// A stretch of a video that detectors from more than one independent
+/// evidence family flagged, and how much their agreement raised the
+/// calibrated confidence: the temporal counterpart of `RegionAgreement`.
+public struct TimelineAgreement: Sendable, Equatable, Codable {
+    /// Where the agreeing detectors' time ranges overlap.
+    public let timeRange: TimeRange
+
+    /// The detectors that flagged this stretch, sorted.
+    public let analyzerIDs: [String]
+
+    /// Their distinct evidence families, sorted; at least two.
+    public let families: [EvidenceFamily]
+
+    /// The extra confidence this agreement is worth, 0...1.
+    public let boost: Double
+
+    /// Whether this is the agreement that was applied. Only the strongest
+    /// agreement of either kind (an area or a stretch of time) is.
+    public let applied: Bool
+
+    public init(timeRange: TimeRange, analyzerIDs: [String], families: [EvidenceFamily], boost: Double, applied: Bool) {
+        self.timeRange = timeRange
+        self.analyzerIDs = analyzerIDs
+        self.families = families
+        self.boost = boost
+        self.applied = applied
+    }
+
+    func applying(_ applied: Bool) -> TimelineAgreement {
+        TimelineAgreement(timeRange: timeRange, analyzerIDs: analyzerIDs, families: families, boost: boost, applied: applied)
+    }
+}
+
+extension RegionAgreement {
+    func applying(_ applied: Bool) -> RegionAgreement {
+        RegionAgreement(region: region, analyzerIDs: analyzerIDs, families: families, boost: boost, applied: applied)
+    }
+}
+
 /// The calibrated result of combining every detector's finding: how
 /// confident ForensicLens is, 0-100, that the image was manipulated, and
 /// exactly how each detector contributed. See `ConfidenceCalibrator` for
@@ -88,13 +127,48 @@ public struct CalibratedConfidence: Sendable, Equatable, Codable {
     /// two families flagged overlapping regions.
     public let agreements: [RegionAgreement]
 
-    public init(score: Double, verdict: String, contributions: [DetectorContribution], agreements: [RegionAgreement] = []) {
+    /// Stretches of a video independent detectors agreed on, strongest
+    /// first. Always empty for a still image.
+    public let timelineAgreements: [TimelineAgreement]
+
+    public init(score: Double, verdict: String, contributions: [DetectorContribution], agreements: [RegionAgreement] = [], timelineAgreements: [TimelineAgreement] = []) {
         self.score = score
         self.verdict = verdict
         self.contributions = contributions
         self.agreements = agreements
+        self.timelineAgreements = timelineAgreements
         self.assessedDetectors = contributions.filter { $0.status.isAssessed }.count
         self.totalDetectors = contributions.count
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case score, verdict, assessedDetectors, totalDetectors, contributions, agreements, timelineAgreements
+    }
+
+    // Hand-written so JSON written before `timelineAgreements` existed (a
+    // still image's report from an earlier version) still decodes.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        score = try container.decode(Double.self, forKey: .score)
+        verdict = try container.decode(String.self, forKey: .verdict)
+        assessedDetectors = try container.decode(Int.self, forKey: .assessedDetectors)
+        totalDetectors = try container.decode(Int.self, forKey: .totalDetectors)
+        contributions = try container.decode([DetectorContribution].self, forKey: .contributions)
+        agreements = try container.decodeIfPresent([RegionAgreement].self, forKey: .agreements) ?? []
+        timelineAgreements = try container.decodeIfPresent([TimelineAgreement].self, forKey: .timelineAgreements) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(score, forKey: .score)
+        try container.encode(verdict, forKey: .verdict)
+        try container.encode(assessedDetectors, forKey: .assessedDetectors)
+        try container.encode(totalDetectors, forKey: .totalDetectors)
+        try container.encode(contributions, forKey: .contributions)
+        try container.encode(agreements, forKey: .agreements)
+        if !timelineAgreements.isEmpty {
+            try container.encode(timelineAgreements, forKey: .timelineAgreements)
+        }
     }
 
     /// The verdict when every detector was not applicable, not assessed, or

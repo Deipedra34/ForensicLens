@@ -2,7 +2,9 @@
 /// at the same underlying evidence, so when they agree it isn't independent
 /// corroboration: ELA, JPEG ghost detection, and double-compression
 /// detection all read the image's JPEG compression history, and PRNU and the
-/// noise-level check both read its sensor noise.
+/// noise-level check both read its sensor noise. `encodingStructure` is the
+/// way a video file was encoded (its keyframes and timestamps), which no
+/// image analyzer reads.
 public enum EvidenceFamily: String, Sendable, Codable, CaseIterable {
     case compressionHistory
     case sensorNoise
@@ -11,6 +13,7 @@ public enum EvidenceFamily: String, Sendable, Codable, CaseIterable {
     case metadata
     case thumbnail
     case generation
+    case encodingStructure
     case other
 }
 

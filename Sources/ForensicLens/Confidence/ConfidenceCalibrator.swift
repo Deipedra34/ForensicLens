@@ -27,7 +27,10 @@
 ///    detectors in the same family (PRNU and the noise-level check, say)
 ///    read the same trace, so their agreement isn't independent and earns
 ///    nothing. Only the strongest area's boost is applied, as one more
-///    term of step 4: `1 - (1 - c)(1 - b)`.
+///    term of step 4: `1 - (1 - c)(1 - b)`. In a video, the same rule runs
+///    along the time axis too: stretches of the video that detectors from
+///    different families flagged (`TimelineClustering`) are boosted the
+///    same way, and the single strongest agreement of either kind applies.
 ///
 /// The result is scaled to 0-100 and rounded to one decimal. Its verdict
 /// uses the suspicion score's bands, except that when no detector could
@@ -51,13 +54,62 @@ public struct ConfidenceCalibrator: Sendable {
     /// The calibrated confidence for `findings`.
     public func calibrate(_ findings: [AnalyzerFinding]) -> CalibratedConfidence {
         let contributions = findings.map { Self.contribution(for: $0, catalog: catalog) }
-        let agreements = Self.agreements(in: findings, contributions: contributions, catalog: catalog)
-        let boost = agreements.first(where: \.applied)?.boost ?? 0
+        var agreements = Self.agreements(in: findings, contributions: contributions, catalog: catalog)
+        var timelineAgreements = Self.timelineAgreements(in: findings, contributions: contributions, catalog: catalog)
+
+        // One boost at most: the strongest agreement, spatial or temporal.
+        let regionalBoost = agreements.first(where: \.applied)?.boost ?? 0
+        let timelineBoost = timelineAgreements.first(where: \.applied)?.boost ?? 0
+        if timelineBoost > regionalBoost {
+            agreements = agreements.map { $0.applying(false) }
+        } else {
+            timelineAgreements = timelineAgreements.map { $0.applying(false) }
+        }
+        let boost = max(regionalBoost, timelineBoost)
+
         let combined = Self.combine(contributions.map(\.evidence) + [boost])
         let score = Self.rounded(combined * 100)
         let anyAssessed = contributions.contains { $0.status.isAssessed }
         let verdict = anyAssessed ? SuspicionScorer.verdict(for: score) : CalibratedConfidence.inconclusiveVerdict
-        return CalibratedConfidence(score: score, verdict: verdict, contributions: contributions, agreements: agreements)
+        return CalibratedConfidence(score: score, verdict: verdict, contributions: contributions, agreements: agreements, timelineAgreements: timelineAgreements)
+    }
+
+    /// Each detector's evidence, by analyzer ID (the largest, if one
+    /// appears twice).
+    static func evidenceByDetector(_ contributions: [DetectorContribution]) -> [String: Double] {
+        var evidence: [String: Double] = [:]
+        for contribution in contributions {
+            evidence[contribution.analyzerID] = max(evidence[contribution.analyzerID] ?? 0, contribution.evidence)
+        }
+        return evidence
+    }
+
+    /// The boost for `families` agreeing families whose detectors are `ids`.
+    static func agreementBoost(families: Int, ids: [String], evidence: [String: Double]) -> Double {
+        let meanEvidence = ids.reduce(0.0) { $0 + (evidence[$1] ?? 0) } / Double(max(1, ids.count))
+        return min(maximumAgreementBoost, agreementFactor * Double(families - 1) * meanEvidence)
+    }
+
+    /// Step 5 along the time axis: every stretch of a video at least two
+    /// evidence families flagged, strongest first; the first is marked applied.
+    static func timelineAgreements(in findings: [AnalyzerFinding], contributions: [DetectorContribution], catalog: DetectorCatalog) -> [TimelineAgreement] {
+        let evidence = evidenceByDetector(contributions)
+        let candidates = TimelineClustering.clusters(of: TimelineClustering.claims(from: findings, catalog: catalog))
+            .filter { $0.families.count >= 2 }
+            .map { cluster -> (cluster: TimelineCluster, boost: Double) in
+                (cluster, agreementBoost(families: cluster.families.count, ids: cluster.analyzerIDs, evidence: evidence))
+            }
+            .sorted { $0.boost > $1.boost }
+
+        return candidates.enumerated().map { index, candidate in
+            TimelineAgreement(
+                timeRange: candidate.cluster.agreementRange,
+                analyzerIDs: candidate.cluster.analyzerIDs,
+                families: candidate.cluster.families.sorted { $0.rawValue < $1.rawValue },
+                boost: candidate.boost,
+                applied: index == 0 && candidate.boost > 0
+            )
+        }
     }
 
     /// Step 5: every area at least two evidence families flagged, with its
