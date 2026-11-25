@@ -62,14 +62,19 @@ public struct Indicator: Sendable, Equatable, Codable {
     /// summary indicator can carry every region it summarizes.
     public let regions: [Region]
 
-    public init(message: String, weight: Double, regions: [Region] = []) {
+    /// When in a video this observation was made, if it comes from video
+    /// analysis across frames. Always empty for image analyzers.
+    public let timeRanges: [TimeRange]
+
+    public init(message: String, weight: Double, regions: [Region] = [], timeRanges: [TimeRange] = []) {
         self.message = message
         self.weight = weight
         self.regions = regions
+        self.timeRanges = timeRanges
     }
 
     private enum CodingKeys: String, CodingKey {
-        case message, weight, regions
+        case message, weight, regions, timeRanges
     }
 
     // Hand-written so `regions` stays optional on the wire: omitted from
@@ -81,6 +86,7 @@ public struct Indicator: Sendable, Equatable, Codable {
         message = try container.decode(String.self, forKey: .message)
         weight = try container.decode(Double.self, forKey: .weight)
         regions = try container.decodeIfPresent([Region].self, forKey: .regions) ?? []
+        timeRanges = try container.decodeIfPresent([TimeRange].self, forKey: .timeRanges) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -89,6 +95,9 @@ public struct Indicator: Sendable, Equatable, Codable {
         try container.encode(weight, forKey: .weight)
         if !regions.isEmpty {
             try container.encode(regions, forKey: .regions)
+        }
+        if !timeRanges.isEmpty {
+            try container.encode(timeRanges, forKey: .timeRanges)
         }
     }
 }
