@@ -101,7 +101,16 @@ public enum ConfigLoader {
         return (key, value)
     }
 
+    /// Sections owned by optional modules rather than by image analysis.
+    /// Their keys are kept as raw strings in `ForensicLensConfig.moduleSettings`
+    /// for the owning module to validate: `video` belongs to VideoForensics.
+    public static let moduleSections: Set<String> = ["video"]
+
     private static func apply(section: String, key: String, value: String, to config: inout ForensicLensConfig) throws {
+        if moduleSections.contains(section) {
+            config.moduleSettings[section, default: [:]][key] = value
+            return
+        }
         switch section {
         case "ela":
             try applyELA(key: key, value: value, to: &config.ela)

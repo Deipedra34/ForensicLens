@@ -517,6 +517,13 @@ public struct ForensicLensConfig: Codable, Equatable, Sendable {
     public var noiseLevel: NoiseLevelConfig
     public var report: ReportConfig
 
+    /// The raw `key: value` pairs of config sections that belong to optional
+    /// modules (see `ConfigLoader.moduleSections`), keyed by section name.
+    /// This module stores them without interpreting them; the module that
+    /// owns a section parses and validates it, so image analysis never has
+    /// to know what those settings mean.
+    public var moduleSettings: [String: [String: String]] = [:]
+
     public init(ela: ELAConfig, metadata: MetadataConfig, cloneDetection: CloneDetectionConfig, doubleCompression: DoubleCompressionConfig, tiling: TilingConfig = TilingConfig.default, prnu: PRNUConfig = PRNUConfig.default, cfa: CFAConfig = CFAConfig.default, jpegGhost: JPEGGhostConfig = JPEGGhostConfig.default, thumbnail: ThumbnailConfig = ThumbnailConfig.default, aiGenerated: AIGeneratedConfig = AIGeneratedConfig.default, noiseLevel: NoiseLevelConfig = NoiseLevelConfig.default, report: ReportConfig = ReportConfig.default) {
         self.ela = ela
         self.metadata = metadata
