@@ -24,9 +24,17 @@ public struct NarrativeGenerator: Sendable {
     /// Where each detector's wording and profile come from.
     public let catalog: DetectorCatalog
 
-    public init(verbosity: NarrativeVerbosity = .brief, catalog: DetectorCatalog = .builtIn) {
+    /// Whether the narrative is about a still image or a video.
+    public let subject: NarrativeSubject
+
+    /// How many time ranges a key finding spells out before saying "and N more".
+    static let briefTimeRangeLimit = 3
+    static let fullTimeRangeLimit = 8
+
+    public init(verbosity: NarrativeVerbosity = .brief, catalog: DetectorCatalog = .builtIn, subject: NarrativeSubject = .image) {
         self.verbosity = verbosity
         self.catalog = catalog
+        self.subject = subject
     }
 
     /// The explanation of `findings`, given their calibrated `confidence`.
@@ -35,8 +43,8 @@ public struct NarrativeGenerator: Sendable {
     public func explain(findings: [AnalyzerFinding], confidence: CalibratedConfidence, imageSize: ImageSize? = nil) -> ReportExplanation {
         ReportExplanation(
             verbosity: verbosity,
-            headline: Self.headline(for: confidence),
-            summary: Self.summary(for: confidence),
+            headline: headline(for: confidence),
+            summary: summary(for: confidence),
             keyFindings: keyFindings(findings: findings, confidence: confidence, imageSize: imageSize),
             caveats: caveats(confidence: confidence),
             walkthrough: verbosity == .full ? walkthrough(findings: findings, confidence: confidence, imageSize: imageSize) : [],
@@ -47,9 +55,10 @@ public struct NarrativeGenerator: Sendable {
     // MARK: - Headline and summary
 
     /// The bottom line, by verdict band.
-    static func headline(for confidence: CalibratedConfidence) -> String {
+    func headline(for confidence: CalibratedConfidence) -> String {
+        let noun = subject.noun
         if confidence.isInconclusive {
-            return "Inconclusive: none of the checks could examine this image."
+            return "Inconclusive: none of the checks could examine this \(noun)."
         }
         let flaggedCount = confidence.contributions.filter { $0.status == .flagged }.count
         switch confidence.score {
@@ -60,38 +69,44 @@ public struct NarrativeGenerator: Sendable {
         case ..<45:
             return "A few minor anomalies were found, but nothing conclusive."
         case ..<70:
-            return "Suspicious: there is some evidence this image was edited."
+            return "Suspicious: there is some evidence this \(noun) was edited."
         default:
-            return "Likely manipulated: there is strong evidence this image was edited."
+            return "Likely manipulated: there is strong evidence this \(noun) was edited."
         }
     }
 
     /// How many checks ran and could judge the image, how the score was
     /// reached, and the score.
-    static func summary(for confidence: CalibratedConfidence) -> String {
+    func summary(for confidence: CalibratedConfidence) -> String {
+        let noun = subject.noun
         let total = confidence.totalDetectors
-        let ran = "ForensicLens ran \(total) \(plural(total, "check", "checks"))"
+        let ran = "ForensicLens ran \(total) \(Self.plural(total, "check", "checks"))"
         guard !confidence.isInconclusive else {
-            return "\(ran), but none of them could examine this image, so there is no evidence either way. That is not the same as the image being authentic."
+            return "\(ran), but none of them could examine this \(noun), so there is no evidence either way. That is not the same as the \(noun) being authentic."
         }
 
         let assessed = confidence.assessedDetectors
         let flaggedCount = confidence.contributions.filter { $0.status == .flagged }.count
         let couldExamine = assessed == total
-            ? "all of them could examine this image"
-            : "\(assessed) of them could examine this image"
+            ? "all of them could examine this \(noun)"
+            : "\(assessed) of them could examine this \(noun)"
         let found = flaggedCount == 0
             ? "none found anything unusual"
             : "\(flaggedCount) found something"
-        let score = "\(formatted(confidence.score))/100 (\(confidence.verdict))"
+        let score = "\(Self.formatted(confidence.score))/100 (\(confidence.verdict))"
 
         guard flaggedCount > 0 else {
             return "\(ran); \(couldExamine), and \(found). The calibrated confidence that it was manipulated is \(score)."
         }
-        let agreement = confidence.agreements.contains(where: \.applied)
-            ? " and extra weight where independent checks point at the same area"
-            : ""
-        return "\(ran); \(couldExamine), and \(found). Combining their results, with less weight on checks that often flag untouched photos\(agreement), gives a calibrated confidence of \(score) that the image was manipulated."
+        let agreement: String
+        if confidence.agreements.contains(where: \.applied) {
+            agreement = " and extra weight where independent checks point at the same area"
+        } else if confidence.timelineAgreements.contains(where: \.applied) {
+            agreement = " and extra weight where independent checks point at the same part of the video"
+        } else {
+            agreement = ""
+        }
+        return "\(ran); \(couldExamine), and \(found). Combining their results, with less weight on checks that often flag \(subject.untouched)\(agreement), gives a calibrated confidence of \(score) that the \(noun) was manipulated."
     }
 
     // MARK: - Key findings
@@ -114,22 +129,41 @@ public struct NarrativeGenerator: Sendable {
             ))
         }
 
+        for agreement in confidence.timelineAgreements {
+            let names = agreement.analyzerIDs.map { catalog.wording(for: $0).name }
+            let when = Self.capitalized(TimeRangeDescriber.describe(agreement.timeRange))
+            let weight = agreement.applied
+                ? "These checks look for different kinds of traces, so their agreement on the same part of the video is the strongest evidence in this report."
+                : "Independent checks agree here too."
+            result.append(ReportExplanation.KeyFinding(
+                text: "\(when), the video was flagged by \(RegionDescriber.joined(names)). \(weight)",
+                analyzerIDs: agreement.analyzerIDs,
+                regions: [],
+                timeRanges: [agreement.timeRange]
+            ))
+        }
+
         let flagged = zip(findings, confidence.contributions)
             .filter { $0.1.status == .flagged }
             .sorted { $0.1.evidence > $1.1.evidence }
         let listed = verbosity == .brief ? Array(flagged.prefix(Self.briefDetectorLimit)) : flagged
         let regionLimit = verbosity == .brief ? Self.briefRegionLimit : Self.fullRegionLimit
+        let timeLimit = verbosity == .brief ? Self.briefTimeRangeLimit : Self.fullTimeRangeLimit
 
         for (finding, contribution) in listed {
             let wording = catalog.wording(for: finding.analyzerID)
             let regions = catalog.profile(for: finding.analyzerID).localizes ? Self.regions(of: finding) : []
+            let times = Self.timeRanges(of: finding)
             var text = "\(Self.capitalized(wording.name)) found a \(Self.strengthWord(contribution.normalizedStrength)) signal. \(wording.flagMeaning)"
+            if !times.isEmpty {
+                text += " When: \(TimeRangeDescriber.list(times, limit: timeLimit))."
+            }
             if !regions.isEmpty {
                 text += " Where: \(RegionDescriber.list(regions, in: imageSize, limit: regionLimit))."
-            } else if let detail = finding.indicators.max(by: { $0.weight < $1.weight })?.message {
+            } else if times.isEmpty, let detail = finding.indicators.max(by: { $0.weight < $1.weight })?.message {
                 text += " Detail: \(detail)"
             }
-            result.append(ReportExplanation.KeyFinding(text: text, analyzerIDs: [finding.analyzerID], regions: regions))
+            result.append(ReportExplanation.KeyFinding(text: text, analyzerIDs: [finding.analyzerID], regions: regions, timeRanges: times))
         }
 
         let unlisted = flagged.dropFirst(listed.count)
@@ -150,6 +184,12 @@ public struct NarrativeGenerator: Sendable {
     static func regions(of finding: AnalyzerFinding) -> [Region] {
         var seen = Set<Region>()
         return RegionDescriber.merged(finding.indicators.flatMap(\.regions).filter { seen.insert($0).inserted })
+    }
+
+    /// The distinct time ranges on `finding`'s indicators, with touching
+    /// ones merged into single stretches. Empty for a still image.
+    static func timeRanges(of finding: AnalyzerFinding) -> [TimeRange] {
+        TimeRangeDescriber.merged(finding.indicators.flatMap(\.timeRanges))
     }
 
     /// "strong", "moderate", or "weak", for a normalized strength.
@@ -179,44 +219,44 @@ public struct NarrativeGenerator: Sendable {
 
         if !unavailable.isEmpty {
             let names = unavailable.map { catalog.wording(for: $0.analyzerID).name }
-            let subject = confidence.isInconclusive ? "No check could examine this image" : "Not every check could examine this image"
-            result.append("\(subject): \(Self.unavailableBreakdown(unavailable)). They count neither for nor against it (\(RegionDescriber.joined(names))).")
+            let opening = confidence.isInconclusive ? "No check could examine this \(subject.noun)" : "Not every check could examine this \(subject.noun)"
+            result.append("\(opening): \(Self.unavailableBreakdown(unavailable, noun: subject.noun)). They count neither for nor against it (\(RegionDescriber.joined(names))).")
         }
 
         let assessed = confidence.assessedDetectors
         if assessed > 0, assessed * 2 < confidence.totalDetectors {
-            result.append("Only \(assessed) of \(confidence.totalDetectors) checks could examine this image, so the result rests on less evidence than usual.")
+            result.append("Only \(assessed) of \(confidence.totalDetectors) checks could examine this \(subject.noun), so the result rests on less evidence than usual.")
         }
 
         if !flagged.isEmpty, flagged.allSatisfy({ $0.reliability <= Self.falsePositiveProneReliability }) {
             let wordings = flagged.map { catalog.wording(for: $0.analyzerID) }
             let names = RegionDescriber.joined(wordings.map(\.name))
             let caveats = wordings.map(\.caveat).joined(separator: " ")
-            result.append("Everything flagged comes from \(names), which \(flagged.count == 1 ? "often flags" : "often flag") untouched photos too, so it counts for less. \(caveats) Treat it as a reason to look closer, not as proof.")
+            result.append("Everything flagged comes from \(names), which \(flagged.count == 1 ? "often flags" : "often flag") \(subject.untouched) too, so it counts for less. \(caveats) Treat it as a reason to look closer, not as proof.")
         } else if flagged.count == 1, let only = flagged.first {
             result.append("Only one check found anything. \(catalog.wording(for: only.analyzerID).caveat)")
         }
 
         if flagged.isEmpty, !confidence.isInconclusive {
-            result.append("No check found anything, but that isn't proof the image is untouched: a careful edit can avoid every one of these checks.")
+            result.append("No check found anything, but that isn't proof the \(subject.noun) is untouched: a careful edit can avoid every one of these checks.")
         }
 
-        result.append("These are statistical signals, not proof. Weigh them together with where the image came from and what it shows.")
+        result.append("These are statistical signals, not proof. Weigh them together with where the \(subject.noun) came from and what it shows.")
         return result
     }
 
     /// "2 don't apply to this kind of image, 1 couldn't reach a reliable
     /// answer, and 1 couldn't run".
-    static func unavailableBreakdown(_ unavailable: [DetectorContribution]) -> String {
+    static func unavailableBreakdown(_ unavailable: [DetectorContribution], noun: String = "image") -> String {
         let notApplicable = unavailable.filter { $0.status == .notApplicable }.count
         let notAssessed = unavailable.filter { $0.status == .notAssessed }.count
         let failed = unavailable.filter { $0.status == .failed }.count
         var parts: [String] = []
         if notApplicable > 0 {
-            parts.append("\(notApplicable) \(plural(notApplicable, "doesn't", "don't")) apply to this kind of image")
+            parts.append("\(notApplicable) \(plural(notApplicable, "doesn't", "don't")) apply to this kind of \(noun)")
         }
         if notAssessed > 0 {
-            parts.append("\(notAssessed) couldn't reach a reliable answer (for example, the image is too small, flat, or overexposed for \(plural(notAssessed, "it", "them")))")
+            parts.append("\(notAssessed) couldn't reach a reliable answer (for example, the \(noun) is too small, flat, or overexposed for \(plural(notAssessed, "it", "them")))")
         }
         if failed > 0 {
             parts.append("\(failed) couldn't run on this file")
@@ -236,12 +276,14 @@ public struct NarrativeGenerator: Sendable {
                 let strength = Self.strengthWord(contribution.normalizedStrength)
                 let numbers = "\(Self.formatted(contribution.rawScore))/100 on its own scale, counted as \(Self.formatted(contribution.evidence * 100))/100 after weighting"
                 let regions = catalog.profile(for: finding.analyzerID).localizes ? Self.regions(of: finding) : []
+                let times = Self.timeRanges(of: finding)
+                let when = times.isEmpty ? "" : " When: \(TimeRangeDescriber.list(times, limit: Self.fullTimeRangeLimit))."
                 let place = regions.isEmpty ? "" : " Where: \(RegionDescriber.list(regions, in: imageSize, limit: Self.fullRegionLimit))."
-                result = "Result: a \(strength) signal (\(numbers)). \(wording.flagMeaning)\(place)"
+                result = "Result: a \(strength) signal (\(numbers)). \(wording.flagMeaning)\(when)\(place)"
             case .clean:
                 result = "Result: nothing unusual found."
             case .notApplicable:
-                result = "Result: doesn't apply to this image. \(finding.summary)"
+                result = "Result: doesn't apply to this \(subject.noun). \(finding.summary)"
             case .notAssessed:
                 result = "Result: couldn't reach a reliable answer. \(finding.summary)"
             case .failed:

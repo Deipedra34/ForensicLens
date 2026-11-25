@@ -12,9 +12,13 @@ public struct ReportExplainer: Sendable {
     /// Profiles and wording for the detectors in the reports this explains.
     public let catalog: DetectorCatalog
 
-    public init(settings: ForensicLensConfig.ReportConfig = .default, catalog: DetectorCatalog = .builtIn) {
+    /// Whether the reports are about still images or videos.
+    public let subject: NarrativeSubject
+
+    public init(settings: ForensicLensConfig.ReportConfig = .default, catalog: DetectorCatalog = .builtIn, subject: NarrativeSubject = .image) {
         self.settings = settings
         self.catalog = catalog
+        self.subject = subject
     }
 
     /// `report` with its calibrated confidence and, unless the narrative is
@@ -25,7 +29,7 @@ public struct ReportExplainer: Sendable {
         var explained = report
         explained.confidence = confidence
         explained.explanation = settings.narrative
-            ? NarrativeGenerator(verbosity: settings.narrativeVerbosity, catalog: catalog).explain(findings: report.findings, confidence: confidence, imageSize: imageSize)
+            ? NarrativeGenerator(verbosity: settings.narrativeVerbosity, catalog: catalog, subject: subject).explain(findings: report.findings, confidence: confidence, imageSize: imageSize)
             : nil
         return explained
     }

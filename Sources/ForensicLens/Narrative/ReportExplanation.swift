@@ -12,11 +12,38 @@ public struct ReportExplanation: Sendable, Equatable, Codable {
         public let text: String
         public let analyzerIDs: [String]
         public let regions: [Region]
+        /// The stretches of a video it's about; empty for a still image.
+        public let timeRanges: [TimeRange]
 
-        public init(text: String, analyzerIDs: [String], regions: [Region]) {
+        public init(text: String, analyzerIDs: [String], regions: [Region], timeRanges: [TimeRange] = []) {
             self.text = text
             self.analyzerIDs = analyzerIDs
             self.regions = regions
+            self.timeRanges = timeRanges
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case text, analyzerIDs, regions, timeRanges
+        }
+
+        // Hand-written so `timeRanges` is omitted for still images and
+        // JSON from before it existed still decodes.
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            text = try container.decode(String.self, forKey: .text)
+            analyzerIDs = try container.decode([String].self, forKey: .analyzerIDs)
+            regions = try container.decodeIfPresent([Region].self, forKey: .regions) ?? []
+            timeRanges = try container.decodeIfPresent([TimeRange].self, forKey: .timeRanges) ?? []
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(text, forKey: .text)
+            try container.encode(analyzerIDs, forKey: .analyzerIDs)
+            try container.encode(regions, forKey: .regions)
+            if !timeRanges.isEmpty {
+                try container.encode(timeRanges, forKey: .timeRanges)
+            }
         }
     }
 
