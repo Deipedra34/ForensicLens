@@ -63,7 +63,13 @@ enum HTMLExplanation {
             let applied = agreement.applied ? "" : " <span class=\"muted\">(not applied: only the strongest agreement counts)</span>"
             return "<li>\(ids) agree at x \(region.x)-\(region.x + region.width), y \(region.y)-\(region.y + region.height): boost \(String(format: "%.3f", agreement.boost))\(applied)</li>"
         }
-        let agreementList = agreements.isEmpty ? "" : "\n<ul class=\"agreements\">\n\(agreements.joined(separator: "\n"))\n</ul>"
+        let timelineAgreements = confidence.timelineAgreements.map { agreement -> String in
+            let ids = agreement.analyzerIDs.map(HTMLTemplate.escape).joined(separator: " + ")
+            let applied = agreement.applied ? "" : " <span class=\"muted\">(not applied: only the strongest agreement counts)</span>"
+            return "<li>\(ids) agree \(HTMLTemplate.escape(TimeRangeDescriber.describe(agreement.timeRange))): boost \(String(format: "%.3f", agreement.boost))\(applied)</li>"
+        }
+        let allAgreements = agreements + timelineAgreements
+        let agreementList = allAgreements.isEmpty ? "" : "\n<ul class=\"agreements\">\n\(allAgreements.joined(separator: "\n"))\n</ul>"
 
         return """
         <h2>Calibration</h2>

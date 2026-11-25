@@ -86,6 +86,11 @@ enum ReportTextRenderer {
             let applied = agreement.applied ? "" : " (not applied: only the strongest agreement counts)"
             lines.append("  Agreement: \(agreement.analyzerIDs.joined(separator: " + ")) at \(place) [\(families)] boost \(String(format: "%.3f", agreement.boost))\(applied)")
         }
+        for agreement in confidence.timelineAgreements {
+            let families = agreement.families.map(\.rawValue).joined(separator: ", ")
+            let applied = agreement.applied ? "" : " (not applied: only the strongest agreement counts)"
+            lines.append("  Agreement: \(agreement.analyzerIDs.joined(separator: " + ")) \(TimeRangeDescriber.describe(agreement.timeRange)) [\(families)] boost \(String(format: "%.3f", agreement.boost))\(applied)")
+        }
         lines.append("  Combined: 1 - product(1 - evidence) = \(score(confidence.score))/100 (\(confidence.verdict))")
         return lines
     }
