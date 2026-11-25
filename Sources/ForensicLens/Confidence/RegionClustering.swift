@@ -85,10 +85,10 @@ enum RegionClustering {
     }
 
     /// The claims made by the flagged, localizing detectors among `findings`.
-    static func claims(from findings: [AnalyzerFinding]) -> [RegionClaim] {
+    static func claims(from findings: [AnalyzerFinding], catalog: DetectorCatalog = .builtIn) -> [RegionClaim] {
         var claims: [RegionClaim] = []
         for finding in findings where DetectorStatus.classify(finding) == .flagged {
-            let profile = DetectorProfile.profile(for: finding.analyzerID)
+            let profile = catalog.profile(for: finding.analyzerID)
             guard profile.localizes else { continue }
             var seen = Set<Region>()
             for region in finding.indicators.flatMap(\.regions) {

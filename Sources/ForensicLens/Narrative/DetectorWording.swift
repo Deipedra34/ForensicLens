@@ -107,13 +107,18 @@ public struct DetectorWording: Sendable, Equatable {
     /// Wording for `analyzerID`, falling back to generic phrasing (using
     /// the identifier as the name) for analyzers without built-in wording.
     public static func wording(for analyzerID: String) -> DetectorWording {
-        builtIn.first { $0.analyzerID == analyzerID }
-            ?? DetectorWording(
-                analyzerID: analyzerID,
-                name: "the \(analyzerID) check",
-                looksFor: "examines the image for signs of manipulation",
-                flagMeaning: "It found something unusual.",
-                caveat: "Its reliability isn't documented here, so its result is counted at a middling weight."
-            )
+        builtIn.first { $0.analyzerID == analyzerID } ?? generic(for: analyzerID)
+    }
+
+    /// Generic wording for an analyzer nobody described, using its
+    /// identifier as its name.
+    public static func generic(for analyzerID: String) -> DetectorWording {
+        DetectorWording(
+            analyzerID: analyzerID,
+            name: "the \(analyzerID) check",
+            looksFor: "examines the image for signs of manipulation",
+            flagMeaning: "It found something unusual.",
+            caveat: "Its reliability isn't documented here, so its result is counted at a middling weight."
+        )
     }
 }

@@ -110,9 +110,14 @@ public struct DetectorProfile: Sendable, Equatable {
     /// analyzer added by a library user) gets a neutral profile: its own
     /// family, a 0-100 scale, no localization, and `defaultReliability`.
     public static func profile(for analyzerID: String) -> DetectorProfile {
-        builtIn.first { $0.analyzerID == analyzerID }
-            ?? DetectorProfile(analyzerID: analyzerID, family: .other, scoreCeiling: 100, localizes: false,
-                               reliability: defaultReliability, reliabilityNote: "No built-in profile; counted at a middling weight.")
+        builtIn.first { $0.analyzerID == analyzerID } ?? neutral(for: analyzerID)
+    }
+
+    /// The profile used for an analyzer nobody described: its own family, a
+    /// 0-100 scale, no localization, and `defaultReliability`.
+    public static func neutral(for analyzerID: String) -> DetectorProfile {
+        DetectorProfile(analyzerID: analyzerID, family: .other, scoreCeiling: 100, localizes: false,
+                        reliability: defaultReliability, reliabilityNote: "No built-in profile; counted at a middling weight.")
     }
 
     /// `finding`'s weighted evidence on the common 0...1 scale: its

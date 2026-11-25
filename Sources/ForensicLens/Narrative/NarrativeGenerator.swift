@@ -21,8 +21,12 @@ public struct NarrativeGenerator: Sendable {
     static let briefRegionLimit = 3
     static let fullRegionLimit = 8
 
-    public init(verbosity: NarrativeVerbosity = .brief) {
+    /// Where each detector's wording and profile come from.
+    public let catalog: DetectorCatalog
+
+    public init(verbosity: NarrativeVerbosity = .brief, catalog: DetectorCatalog = .builtIn) {
         self.verbosity = verbosity
+        self.catalog = catalog
     }
 
     /// The explanation of `findings`, given their calibrated `confidence`.
@@ -34,9 +38,9 @@ public struct NarrativeGenerator: Sendable {
             headline: Self.headline(for: confidence),
             summary: Self.summary(for: confidence),
             keyFindings: keyFindings(findings: findings, confidence: confidence, imageSize: imageSize),
-            caveats: Self.caveats(confidence: confidence),
-            walkthrough: verbosity == .full ? Self.walkthrough(findings: findings, confidence: confidence, imageSize: imageSize) : [],
-            technicalAppendix: Self.technicalAppendix(findings: findings, confidence: confidence)
+            caveats: caveats(confidence: confidence),
+            walkthrough: verbosity == .full ? walkthrough(findings: findings, confidence: confidence, imageSize: imageSize) : [],
+            technicalAppendix: technicalAppendix(findings: findings, confidence: confidence)
         )
     }
 
@@ -98,7 +102,7 @@ public struct NarrativeGenerator: Sendable {
         var result: [ReportExplanation.KeyFinding] = []
 
         for agreement in confidence.agreements {
-            let names = agreement.analyzerIDs.map { DetectorWording.wording(for: $0).name }
+            let names = agreement.analyzerIDs.map { catalog.wording(for: $0).name }
             let place = Self.capitalized(RegionDescriber.describe(agreement.region, in: imageSize))
             let weight = agreement.applied
                 ? "These checks look for different kinds of traces, so their agreement on the same area is the strongest evidence in this report."
@@ -117,8 +121,8 @@ public struct NarrativeGenerator: Sendable {
         let regionLimit = verbosity == .brief ? Self.briefRegionLimit : Self.fullRegionLimit
 
         for (finding, contribution) in listed {
-            let wording = DetectorWording.wording(for: finding.analyzerID)
-            let regions = DetectorProfile.profile(for: finding.analyzerID).localizes ? Self.regions(of: finding) : []
+            let wording = catalog.wording(for: finding.analyzerID)
+            let regions = catalog.profile(for: finding.analyzerID).localizes ? Self.regions(of: finding) : []
             var text = "\(Self.capitalized(wording.name)) found a \(Self.strengthWord(contribution.normalizedStrength)) signal. \(wording.flagMeaning)"
             if !regions.isEmpty {
                 text += " Where: \(RegionDescriber.list(regions, in: imageSize, limit: regionLimit))."
@@ -130,7 +134,7 @@ public struct NarrativeGenerator: Sendable {
 
         let unlisted = flagged.dropFirst(listed.count)
         if !unlisted.isEmpty {
-            let names = unlisted.map { DetectorWording.wording(for: $0.0.analyzerID).name }
+            let names = unlisted.map { catalog.wording(for: $0.0.analyzerID).name }
             result.append(ReportExplanation.KeyFinding(
                 text: "\(Self.capitalized(RegionDescriber.joined(names))) also found weaker signals; see the technical details.",
                 analyzerIDs: unlisted.map { $0.0.analyzerID },
@@ -167,16 +171,16 @@ public struct NarrativeGenerator: Sendable {
     /// coverage, evidence resting only on false-positive-prone checks or on
     /// a single check, a clean result not being proof, and that every
     /// result is a signal rather than a verdict.
-    static func caveats(confidence: CalibratedConfidence) -> [String] {
+    func caveats(confidence: CalibratedConfidence) -> [String] {
         var result: [String] = []
         let contributions = confidence.contributions
         let unavailable = contributions.filter { !$0.status.isAssessed }
         let flagged = contributions.filter { $0.status == .flagged }
 
         if !unavailable.isEmpty {
-            let names = unavailable.map { DetectorWording.wording(for: $0.analyzerID).name }
+            let names = unavailable.map { catalog.wording(for: $0.analyzerID).name }
             let subject = confidence.isInconclusive ? "No check could examine this image" : "Not every check could examine this image"
-            result.append("\(subject): \(unavailableBreakdown(unavailable)). They count neither for nor against it (\(RegionDescriber.joined(names))).")
+            result.append("\(subject): \(Self.unavailableBreakdown(unavailable)). They count neither for nor against it (\(RegionDescriber.joined(names))).")
         }
 
         let assessed = confidence.assessedDetectors
@@ -184,13 +188,13 @@ public struct NarrativeGenerator: Sendable {
             result.append("Only \(assessed) of \(confidence.totalDetectors) checks could examine this image, so the result rests on less evidence than usual.")
         }
 
-        if !flagged.isEmpty, flagged.allSatisfy({ $0.reliability <= falsePositiveProneReliability }) {
-            let wordings = flagged.map { DetectorWording.wording(for: $0.analyzerID) }
+        if !flagged.isEmpty, flagged.allSatisfy({ $0.reliability <= Self.falsePositiveProneReliability }) {
+            let wordings = flagged.map { catalog.wording(for: $0.analyzerID) }
             let names = RegionDescriber.joined(wordings.map(\.name))
             let caveats = wordings.map(\.caveat).joined(separator: " ")
             result.append("Everything flagged comes from \(names), which \(flagged.count == 1 ? "often flags" : "often flag") untouched photos too, so it counts for less. \(caveats) Treat it as a reason to look closer, not as proof.")
         } else if flagged.count == 1, let only = flagged.first {
-            result.append("Only one check found anything. \(DetectorWording.wording(for: only.analyzerID).caveat)")
+            result.append("Only one check found anything. \(catalog.wording(for: only.analyzerID).caveat)")
         }
 
         if flagged.isEmpty, !confidence.isInconclusive {
@@ -223,16 +227,16 @@ public struct NarrativeGenerator: Sendable {
     // MARK: - Walkthrough
 
     /// Every check in run order: what it looks for, and what it concluded.
-    static func walkthrough(findings: [AnalyzerFinding], confidence: CalibratedConfidence, imageSize: ImageSize?) -> [ReportExplanation.DetectorExplanation] {
+    func walkthrough(findings: [AnalyzerFinding], confidence: CalibratedConfidence, imageSize: ImageSize?) -> [ReportExplanation.DetectorExplanation] {
         zip(findings, confidence.contributions).map { finding, contribution in
-            let wording = DetectorWording.wording(for: finding.analyzerID)
+            let wording = catalog.wording(for: finding.analyzerID)
             let result: String
             switch contribution.status {
             case .flagged:
-                let strength = strengthWord(contribution.normalizedStrength)
-                let numbers = "\(formatted(contribution.rawScore))/100 on its own scale, counted as \(formatted(contribution.evidence * 100))/100 after weighting"
-                let regions = DetectorProfile.profile(for: finding.analyzerID).localizes ? Self.regions(of: finding) : []
-                let place = regions.isEmpty ? "" : " Where: \(RegionDescriber.list(regions, in: imageSize, limit: fullRegionLimit))."
+                let strength = Self.strengthWord(contribution.normalizedStrength)
+                let numbers = "\(Self.formatted(contribution.rawScore))/100 on its own scale, counted as \(Self.formatted(contribution.evidence * 100))/100 after weighting"
+                let regions = catalog.profile(for: finding.analyzerID).localizes ? Self.regions(of: finding) : []
+                let place = regions.isEmpty ? "" : " Where: \(RegionDescriber.list(regions, in: imageSize, limit: Self.fullRegionLimit))."
                 result = "Result: a \(strength) signal (\(numbers)). \(wording.flagMeaning)\(place)"
             case .clean:
                 result = "Result: nothing unusual found."
@@ -241,13 +245,13 @@ public struct NarrativeGenerator: Sendable {
             case .notAssessed:
                 result = "Result: couldn't reach a reliable answer. \(finding.summary)"
             case .failed:
-                result = "Result: couldn't run. \(failureReason(finding.summary))"
+                result = "Result: couldn't run. \(Self.failureReason(finding.summary))"
             }
             return ReportExplanation.DetectorExplanation(
                 analyzerID: finding.analyzerID,
                 name: wording.name,
                 status: contribution.status,
-                text: "\(capitalized(wording.name)) \(wording.looksFor). \(result)"
+                text: "\(Self.capitalized(wording.name)) \(wording.looksFor). \(result)"
             )
         }
     }
@@ -263,11 +267,11 @@ public struct NarrativeGenerator: Sendable {
 
     /// Every check's raw numbers, in run order, at every verbosity: its
     /// own score and summary, and each calibration step applied to it.
-    static func technicalAppendix(findings: [AnalyzerFinding], confidence: CalibratedConfidence) -> [ReportExplanation.AppendixEntry] {
+    func technicalAppendix(findings: [AnalyzerFinding], confidence: CalibratedConfidence) -> [ReportExplanation.AppendixEntry] {
         zip(findings, confidence.contributions).map { finding, contribution in
             ReportExplanation.AppendixEntry(
                 analyzerID: finding.analyzerID,
-                name: DetectorWording.wording(for: finding.analyzerID).name,
+                name: catalog.wording(for: finding.analyzerID).name,
                 status: contribution.status,
                 rawScore: contribution.rawScore,
                 normalizedStrength: contribution.normalizedStrength,

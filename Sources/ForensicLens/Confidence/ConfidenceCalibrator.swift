@@ -41,12 +41,17 @@ public struct ConfidenceCalibrator: Sendable {
     /// The most one area's agreement can add, before combining.
     public static let maximumAgreementBoost = 0.6
 
-    public init() {}
+    /// Where each detector's profile comes from.
+    public let catalog: DetectorCatalog
+
+    public init(catalog: DetectorCatalog = .builtIn) {
+        self.catalog = catalog
+    }
 
     /// The calibrated confidence for `findings`.
     public func calibrate(_ findings: [AnalyzerFinding]) -> CalibratedConfidence {
-        let contributions = findings.map(Self.contribution(for:))
-        let agreements = Self.agreements(in: findings, contributions: contributions)
+        let contributions = findings.map { Self.contribution(for: $0, catalog: catalog) }
+        let agreements = Self.agreements(in: findings, contributions: contributions, catalog: catalog)
         let boost = agreements.first(where: \.applied)?.boost ?? 0
         let combined = Self.combine(contributions.map(\.evidence) + [boost])
         let score = Self.rounded(combined * 100)
@@ -57,13 +62,13 @@ public struct ConfidenceCalibrator: Sendable {
 
     /// Step 5: every area at least two evidence families flagged, with its
     /// boost, strongest first; the first is marked applied.
-    static func agreements(in findings: [AnalyzerFinding], contributions: [DetectorContribution]) -> [RegionAgreement] {
+    static func agreements(in findings: [AnalyzerFinding], contributions: [DetectorContribution], catalog: DetectorCatalog) -> [RegionAgreement] {
         var evidence: [String: Double] = [:]
         for contribution in contributions {
             evidence[contribution.analyzerID] = max(evidence[contribution.analyzerID] ?? 0, contribution.evidence)
         }
 
-        let candidates = RegionClustering.clusters(of: RegionClustering.claims(from: findings))
+        let candidates = RegionClustering.clusters(of: RegionClustering.claims(from: findings, catalog: catalog))
             .filter { $0.families.count >= 2 }
             .map { cluster -> (cluster: RegionCluster, boost: Double) in
                 let ids = cluster.analyzerIDs
@@ -85,8 +90,8 @@ public struct ConfidenceCalibrator: Sendable {
     }
 
     /// Steps 1-3 for one finding.
-    static func contribution(for finding: AnalyzerFinding) -> DetectorContribution {
-        let profile = DetectorProfile.profile(for: finding.analyzerID)
+    static func contribution(for finding: AnalyzerFinding, catalog: DetectorCatalog) -> DetectorContribution {
+        let profile = catalog.profile(for: finding.analyzerID)
         let status = DetectorStatus.classify(finding)
         let strength = status == .flagged ? ScoreNormalizer.normalizedStrength(rawScore: finding.score, profile: profile) : 0
         return DetectorContribution(
