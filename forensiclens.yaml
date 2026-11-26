@@ -338,3 +338,50 @@ report:
   # walkthrough of every check, including the ones that found nothing or
   # didn't apply to this image. The CLI's --narrative flag overrides both.
   narrativeVerbosity: brief
+
+video:
+  # Settings for video files (MP4, MOV, MKV, WebM, AVI, MPEG-TS, ...), which
+  # the CLI recognizes automatically. Video analysis runs the ffmpeg and
+  # ffprobe executables; image analysis never needs them. See README.md,
+  # "Video Forensics", for setup, timings, and what the results can and can't
+  # tell you.
+  enabled: true
+
+  # Sample one frame every this many seconds and run the image checks on it.
+  # Each sampled frame costs about as much as analyzing one photo of the same
+  # size, so halving this doubles the run time.
+  sampleEverySeconds: 2
+
+  # Sample every Nth frame instead (e.g. 30 for one frame a second at 30 fps).
+  # 0 uses sampleEverySeconds.
+  sampleEveryFrames: 0
+
+  # The most frames analyzed. When the rate above would pick more, this many
+  # are spread evenly over the whole video instead. 1 to 1000.
+  maximumFrames: 12
+
+  # Scale frames down so their larger side is at most this many pixels before
+  # analysis (at least 64). 0 keeps the original size. Faster, but rescaling
+  # smooths away the sensor noise and color-filter pattern the prnu and cfa
+  # checks measure, so keep 0 unless speed matters more than those checks.
+  maximumFrameDimension: 0
+
+  # The image checks run on each sampled frame (each is still subject to its
+  # own section's enabled flag above). metadata and thumbnail never apply to
+  # decoded frames. ela, jpegghost, and doublecompression only apply to
+  # JPEG-coded video (Motion JPEG) and report "not applicable" otherwise.
+  frameAnalyzers: [ela, clone, doublecompression, prnu, cfa, jpegghost, aigenerated, noiselevel]
+
+  # Check the encoding structure: keyframes in unexpected places, gaps or
+  # jumps in the timestamps, and a change in how frames are predicted partway
+  # through -- the marks left by cutting, inserting, or re-encoding a segment.
+  gopAnalysis: true
+
+  # Check that the sensor noise stays consistent from frame to frame. A
+  # segment from a different camera (or a re-rendered one) breaks it.
+  crossFramePRNU: true
+
+  # The ffmpeg executable, or the directory holding ffmpeg and ffprobe. Empty
+  # searches FORENSICLENS_FFMPEG_PATH, PATH, /opt/homebrew/bin,
+  # /usr/local/bin, and /usr/bin.
+  ffmpegPath:
