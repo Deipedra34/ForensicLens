@@ -11,6 +11,9 @@ public struct VideoMetadata: Sendable, Equatable, Codable {
     /// FFmpeg's demuxer name(s), e.g. "mov,mp4,m4a,3gp,3g2,mj2" or "matroska,webm".
     public let formatName: String
     public let formatLongName: String?
+    /// The index of the analyzed video stream within the file, as FFmpeg
+    /// numbers streams.
+    public let streamIndex: Int
     /// FFmpeg's codec name, e.g. "h264", "hevc", "vp9", "mjpeg", "ffv1".
     public let codec: String
     public let codecLongName: String?
@@ -42,11 +45,12 @@ public struct VideoMetadata: Sendable, Equatable, Codable {
     /// The `creation_time` tag, as written.
     public let creationTime: String?
 
-    public init(formatName: String, formatLongName: String? = nil, codec: String, codecLongName: String? = nil, profile: String? = nil, pixelFormat: String? = nil,
+    public init(formatName: String, formatLongName: String? = nil, streamIndex: Int = 0, codec: String, codecLongName: String? = nil, profile: String? = nil, pixelFormat: String? = nil,
                 width: Int, height: Int, frameRate: Double? = nil, nominalFrameRate: Double? = nil, duration: Double? = nil, declaredFrameCount: Int? = nil,
                 bitRate: Int? = nil, declaresBFrames: Bool? = nil, encoderTag: String? = nil, creationTime: String? = nil) {
         self.formatName = formatName
         self.formatLongName = formatLongName
+        self.streamIndex = streamIndex
         self.codec = codec
         self.codecLongName = codecLongName
         self.profile = profile
@@ -143,6 +147,7 @@ public struct VideoProbe: Sendable {
         return VideoMetadata(
             formatName: string(format["format_name"]) ?? "unknown",
             formatLongName: string(format["format_long_name"]),
+            streamIndex: int(stream["index"]) ?? 0,
             codec: string(stream["codec_name"]) ?? "unknown",
             codecLongName: string(stream["codec_long_name"]),
             profile: string(stream["profile"]),
