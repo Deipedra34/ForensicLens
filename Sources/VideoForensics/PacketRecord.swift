@@ -39,15 +39,22 @@ public struct PacketRecord: Sendable, Equatable, Codable {
 
     /// `packets` in presentation (display) order: the order a decoder hands
     /// frames out, which with B-frames differs from the order they're
-    /// stored. Packets without any timestamp keep their decode position.
+    /// stored. A packet without any timestamp stays right after the packet
+    /// before it in decode order.
     public static func presentationOrder(_ packets: [PacketRecord]) -> [PacketRecord] {
-        guard packets.contains(where: { $0.time != nil }) else { return packets }
-        return packets.enumerated().sorted { lhs, rhs in
-            switch (lhs.element.time, rhs.element.time) {
-            case let (left?, right?) where left != right: return left < right
-            default: return lhs.offset < rhs.offset
-            }
-        }.map(\.element)
+        presentationIndices(packets).map { packets[$0] }
+    }
+
+    /// Positions in `packets`, in presentation order (see `presentationOrder`).
+    static func presentationIndices(_ packets: [PacketRecord]) -> [Int] {
+        var keys: [Double] = []
+        keys.reserveCapacity(packets.count)
+        var last = -Double.infinity
+        for packet in packets {
+            if let time = packet.time { last = time }
+            keys.append(last)
+        }
+        return packets.indices.sorted { keys[$0] != keys[$1] ? keys[$0] < keys[$1] : $0 < $1 }
     }
 
     /// Parses `ffprobe -show_entries packet=pts_time,dts_time,duration_time,size,flags

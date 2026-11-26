@@ -164,6 +164,6 @@ final class VideoProbeTests: XCTestCase {
         XCTAssertEqual(packets[3].index, 3)
 
         let display = PacketRecord.presentationOrder(packets).map(\.index)
-        XCTAssertEqual(display, [0, 2, 1, 3], "B-frame reordering undone; untimed packets keep their place at the end")
+        XCTAssertEqual(display, [0, 2, 3, 1], "B-frame reordering undone; an untimed packet stays after the one decoded before it")
     }
 }
