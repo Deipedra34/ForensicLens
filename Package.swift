@@ -11,6 +11,10 @@ let package = Package(
             name: "ForensicLens",
             targets: ["ForensicLens"]
         ),
+        .library(
+            name: "VideoForensics",
+            targets: ["VideoForensics"]
+        ),
         .executable(
             name: "forensiclens-cli",
             targets: ["forensiclens-cli"]
@@ -85,6 +89,23 @@ let package = Package(
             path: "Sources/HTMLReporting"
         ),
 
+        // MARK: - Video forensics (optional)
+        //
+        // Samples frames from a video and runs the image analyzers on them,
+        // plus checks that only make sense across frames (encoding-structure
+        // anomalies, sensor-noise consistency over time). Decoding goes
+        // through the `ffmpeg` and `ffprobe` executables, run as separate
+        // processes when a video is analyzed -- never linked -- so neither
+        // this target nor anything else in the package needs FFmpeg to
+        // build, and image analysis never needs it to run. `ForensicLens`
+        // doesn't depend on this target and knows nothing about video. See
+        // README.md, "Video Forensics".
+        .target(
+            name: "VideoForensics",
+            dependencies: ["ForensicLens", "ImageDecoding"],
+            path: "Sources/VideoForensics"
+        ),
+
         // MARK: - Shared batch processing
         //
         // Directory scanning, per-file fault isolation, and the bounded
@@ -103,7 +124,7 @@ let package = Package(
         // MARK: - Command line interface
         .executableTarget(
             name: "forensiclens-cli",
-            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing"],
+            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics"],
             path: "Sources/forensiclens-cli"
         ),
 
@@ -165,7 +186,7 @@ let package = Package(
         // MARK: - Tests
         .testTarget(
             name: "ForensicLensTests",
-            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
+            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
             path: "Tests/ForensicLensTests"
         )
     ]
