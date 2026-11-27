@@ -3,6 +3,7 @@ import BatchProcessing
 import ForensicLens
 import HTMLReporting
 import ImageDecoding
+import VideoForensics
 
 /// Command-line front end for the ForensicLens library.
 ///
@@ -67,9 +68,22 @@ enum CLI {
                 only = nil
             case "ela", "metadata", "clone", "doublecompression", "prnu", "cfa", "jpegghost", "thumbnail", "aigenerated", "noiselevel":
                 only = [command]
+            case GOPFinding.analyzerID, CrossFramePRNUFinding.analyzerID:
+                only = [command]
             default:
                 eprint("Error: unknown command \"\(command)\".")
                 printUsage()
+                return 1
+            }
+
+            // A video container (recognized from the file's leading bytes,
+            // or for an unreadable header from its extension) goes to video
+            // analysis; everything else is read as an image, as always.
+            if VideoContainer.detect(fileAt: imagePath) != nil {
+                return runVideo(path: imagePath, command: command, only: only, config: config, json: jsonOutput, htmlReportPath: htmlReportPath)
+            }
+            if let only, only.isSubset(of: videoOnlyCommands) {
+                eprint("Error: \(command) analyzes video files, and \"\(imagePath)\" isn't one (or isn't a container ForensicLens recognizes).")
                 return 1
             }
 
@@ -91,6 +105,31 @@ enum CLI {
                 // stderr, so `--json` output on stdout stays pipeable.
                 eprint("HTML report written to \(htmlReportPath)")
             }
+            return 0
+        } catch {
+            eprint("Error: \(error)")
+            return 1
+        }
+    }
+
+    // MARK: - Video
+
+    /// Commands that only make sense for a video.
+    static let videoOnlyCommands: Set<String> = [GOPFinding.analyzerID, CrossFramePRNUFinding.analyzerID]
+
+    /// Handles `report`, `gop`, `prnutemporal`, or a single image check on
+    /// a video file: samples frames, runs the checks (see `VideoAnalyzer`),
+    /// and prints the video report as text or JSON.
+    private static func runVideo(path: String, command: String, only: Set<String>?, config: ForensicLensConfig, json: Bool, htmlReportPath: String?) -> Int32 {
+        guard htmlReportPath == nil else {
+            eprint("Error: --html-report is available for images only; use --json for a video's complete report.")
+            return 1
+        }
+        do {
+            let prnuReference = try loadPRNUReference(for: config, running: only)
+            let analyzer = try VideoAnalyzer.make(config: config, prnuReference: prnuReference)
+            let report = try analyzer.analyze(path: path, only: only)
+            print(json ? try jsonString(for: report) : VideoReportTextRenderer.render(report))
             return 0
         } catch {
             eprint("Error: \(error)")
@@ -472,7 +511,7 @@ enum CLI {
         }
     }
 
-    private static func jsonString(for report: ForensicReport) throws -> String {
+    private static func jsonString<Report: Encodable>(for report: Report) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(report)
