@@ -9,19 +9,33 @@ import Foundation
 ///
 /// A report with neither a confidence nor an explanation renders exactly
 /// as reports always have: the suspicion score and one line per finding.
-enum ReportTextRenderer {
-    static func render(_ report: ForensicReport) -> String {
+///
+/// Other modules reuse it for reports about something other than a photo
+/// (video analysis, for one): `subject` sets the noun, `context` adds lines
+/// under the title (what was analyzed), and `sections` adds blocks between
+/// the narrative and the technical details (a timeline, say).
+public enum ReportTextRenderer {
+    public static func render(_ report: ForensicReport, subject: NarrativeSubject = .image, title: String = "ForensicLens Report",
+                              context: [String] = [], sections: [[String]] = []) -> String {
         var lines: [String] = []
-        lines.append("ForensicLens Report")
-        lines.append("====================")
+        lines.append(title)
+        lines.append(String(repeating: "=", count: max(20, title.count + 1)))
+        if !context.isEmpty {
+            lines += context
+            lines.append("")
+        }
         lines.append("Overall suspicion score: \(Int(report.overallScore.rounded()))/100 (\(report.verdict))")
         if let confidence = report.confidence {
-            lines.append("Calibrated confidence: \(score(confidence.score))/100 (\(confidence.verdict)) -- \(confidence.assessedDetectors) of \(confidence.totalDetectors) checks could examine this image")
+            lines.append("Calibrated confidence: \(score(confidence.score))/100 (\(confidence.verdict)) -- \(confidence.assessedDetectors) of \(confidence.totalDetectors) checks could examine this \(subject.noun)")
         }
         lines.append("")
 
         if let explanation = report.explanation {
             lines += narrative(explanation)
+            lines.append("")
+        }
+        for section in sections where !section.isEmpty {
+            lines += section
             lines.append("")
         }
         if report.explanation != nil || report.confidence != nil {
@@ -45,7 +59,7 @@ enum ReportTextRenderer {
 
     /// "What this means": headline, summary, key findings, caveats, and at
     /// full verbosity the check-by-check walkthrough.
-    static func narrative(_ explanation: ReportExplanation) -> [String] {
+    public static func narrative(_ explanation: ReportExplanation) -> [String] {
         var lines = ["What this means", "---------------", explanation.headline, "", explanation.summary]
         if !explanation.keyFindings.isEmpty {
             lines += ["", "Key findings:"] + explanation.keyFindings.map { "  - \($0.text)" }
@@ -61,7 +75,7 @@ enum ReportTextRenderer {
 
     /// The calibration arithmetic, one line per detector, then any region
     /// agreements and the combined result.
-    static func calibration(_ confidence: CalibratedConfidence) -> [String] {
+    public static func calibration(_ confidence: CalibratedConfidence) -> [String] {
         var lines = ["Calibration (raw score -> normalized strength x reliability = evidence):"]
         let idWidth = max(8, confidence.contributions.map(\.analyzerID.count).max() ?? 0)
         for contribution in confidence.contributions {
