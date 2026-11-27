@@ -80,11 +80,14 @@ enum CLI {
             // or for an unreadable header from its extension) goes to video
             // analysis; everything else is read as an image, as always.
             if VideoContainer.detect(fileAt: imagePath) != nil {
-                return runVideo(path: imagePath, command: command, only: only, config: config, json: jsonOutput, htmlReportPath: htmlReportPath)
+                return runVideo(path: imagePath, only: only, config: try applyingVideoOptions(parsed, to: config), json: jsonOutput, htmlReportPath: htmlReportPath)
             }
             if let only, only.isSubset(of: videoOnlyCommands) {
                 eprint("Error: \(command) analyzes video files, and \"\(imagePath)\" isn't one (or isn't a container ForensicLens recognizes).")
                 return 1
+            }
+            if let option = videoOptions.keys.sorted().first(where: { parsed.options[$0] != nil || parsed.flags.contains($0) }) {
+                throw CLIError.videoOptionForImage(option)
             }
 
             let rawBytes = try readFile(imagePath)
@@ -120,7 +123,7 @@ enum CLI {
     /// Handles `report`, `gop`, `prnutemporal`, or a single image check on
     /// a video file: samples frames, runs the checks (see `VideoAnalyzer`),
     /// and prints the video report as text or JSON.
-    private static func runVideo(path: String, command: String, only: Set<String>?, config: ForensicLensConfig, json: Bool, htmlReportPath: String?) -> Int32 {
+    private static func runVideo(path: String, only: Set<String>?, config: ForensicLensConfig, json: Bool, htmlReportPath: String?) -> Int32 {
         guard htmlReportPath == nil else {
             eprint("Error: --html-report is available for images only; use --json for a video's complete report.")
             return 1
@@ -135,6 +138,37 @@ enum CLI {
             eprint("Error: \(error)")
             return 1
         }
+    }
+
+    /// Command-line options for video sampling, and the `video:` config
+    /// keys they override for one run.
+    static let videoOptions: [String: String] = [
+        "--sample-every": "sampleEverySeconds",
+        "--sample-every-frames": "sampleEveryFrames",
+        "--max-frames": "maximumFrames",
+        "--max-frame-size": "maximumFrameDimension",
+        "--ffmpeg": "ffmpegPath",
+    ]
+
+    /// Applies the video sampling options on top of the loaded config's
+    /// `video:` section. Values are validated with the rest of that section
+    /// (`VideoConfig.parse`), so a bad one fails with the same message as in
+    /// the file. `--sample-every` switches back to time-based sampling even
+    /// if the config samples every Nth frame. Not `private`, so
+    /// `ForensicLensTests` can exercise it directly.
+    static func applyingVideoOptions(_ parsed: ParsedArguments, to config: ForensicLensConfig) throws -> ForensicLensConfig {
+        var updated = config
+        var settings = config.moduleSettings["video"] ?? [:]
+        for (option, key) in videoOptions.sorted(by: { $0.key < $1.key }) {
+            if parsed.flags.contains(option) { throw CLIError.missingOptionValue(option) }
+            guard let value = parsed.options[option] else { continue }
+            settings[key] = value
+            if option == "--sample-every", parsed.options["--sample-every-frames"] == nil {
+                settings["sampleEveryFrames"] = "0"
+            }
+        }
+        updated.moduleSettings["video"] = settings.isEmpty ? nil : settings
+        return updated
     }
 
     // MARK: - batch subcommand
@@ -520,10 +554,11 @@ enum CLI {
 
     private static func printUsage() {
         print("""
-        ForensicLens -- image manipulation forensics
+        ForensicLens -- image and video manipulation forensics
 
         USAGE:
           forensiclens-cli <command> <image-path> [--json] [--config <path>] [--html-report <path>]
+          forensiclens-cli <command> <video-path> [--json] [--config <path>] [video options]
           forensiclens-cli batch <directory|file>... [options]
           forensiclens-cli formats
 
@@ -544,6 +579,12 @@ enum CLI {
                                flags blocks noticeably smoother or noisier than
                                the rest of the image; a supporting signal and
                                pre-check alongside prnu, not a replacement).
+          gop                 Video only: check the encoding structure (keyframe
+                               spacing, timestamps, frame prediction) for signs
+                               of cutting, inserting, or splicing. Fast: no
+                               frame is decoded.
+          prnutemporal        Video only: check that the camera sensor's noise
+                               stays consistent across the sampled frames.
           batch               Scan directories and/or image files and print one summary report.
           formats             List the image formats this build handles, and whether the
                                libheif/libwebp libraries for HEIF/HEIC and WebP were found.
@@ -582,6 +623,34 @@ enum CLI {
                             every check), or off (only the calibrated
                             confidence and technical details). Overrides
                             report.narrative / report.narrativeVerbosity.
+
+        VIDEO FILES:
+          Videos (MP4, MOV, MKV, WebM, AVI, MPEG-TS, FLV, ...) are recognized
+          automatically and need ffmpeg and ffprobe (see README.md, "Video
+          Forensics"). report runs every image check on sampled frames plus gop
+          and prnutemporal; an image check's command (clone, prnu, ...) runs just
+          that check on the frames. --json gives the complete report, with every
+          sampled frame's findings; --html-report is for images only.
+
+        OPTIONS (video):
+          --sample-every <seconds>
+                           Sample one frame every <seconds> (default 2).
+                            Overrides video.sampleEverySeconds.
+          --sample-every-frames <n>
+                           Sample every <n>th frame instead.
+                            Overrides video.sampleEveryFrames.
+          --max-frames <n> Analyze at most <n> frames (default 12), spread over
+                            the whole video. Each frame costs about as much as
+                            one photo of the same size. Overrides
+                            video.maximumFrames.
+          --max-frame-size <px>
+                           Scale frames down to at most <px> on their larger
+                            side first (faster; weakens prnu and cfa).
+                            Overrides video.maximumFrameDimension.
+          --ffmpeg <path>  The ffmpeg executable, or the directory holding
+                            ffmpeg and ffprobe. Overrides video.ffmpegPath.
+          --config, --narrative, --reference, --no-feature-matching
+                           As for images; they apply to every sampled frame.
 
         OPTIONS (batch):
           --no-recursive        Only scan the top-level directory, skip subdirectories.
@@ -637,6 +706,10 @@ enum CLI {
           forensiclens-cli batch photos/ --html-report-dir reports/ --html-report-threshold 45
           forensiclens-cli batch new-1.jpg new-2.png --fail-threshold 70
           forensiclens-cli formats
+          forensiclens-cli report clip.mp4
+          forensiclens-cli report clip.mov --sample-every 0.5 --max-frames 40
+          forensiclens-cli gop clip.mp4 --json
+          forensiclens-cli prnutemporal interview.mkv --sample-every-frames 15
         """)
     }
 }
@@ -652,6 +725,7 @@ enum CLIError: Error, CustomStringConvertible {
     case invalidFailThreshold(String)
     case referenceWithPRNUDisabled
     case invalidNarrative(String)
+    case videoOptionForImage(String)
 
     var description: String {
         switch self {
@@ -675,6 +749,8 @@ enum CLIError: Error, CustomStringConvertible {
             return "--reference needs PRNU analysis, which is disabled (prnu.enabled is false in the config)."
         case .invalidNarrative(let value):
             return "--narrative must be brief, full, or off, got \"\(value)\"."
+        case .videoOptionForImage(let option):
+            return "\(option) applies to video files only."
         }
     }
 }
