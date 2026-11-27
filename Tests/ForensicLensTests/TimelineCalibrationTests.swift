@@ -118,6 +118,8 @@ final class TimelineCalibrationTests: XCTestCase {
         XCTAssertEqual(segment.duration, 6, accuracy: 1e-9)
         XCTAssertEqual(segment.intersection(TimeRange(start: 17, end: 20)), TimeRange(start: 17, end: 18))
         XCTAssertNil(segment.intersection(TimeRange(start: 18, end: 20)))
+        XCTAssertEqual(segment.intersection(TimeRange(start: 17, end: 20, firstFrame: 510, lastFrame: 599)), TimeRange(start: 17, end: 18, firstFrame: 510, lastFrame: 539),
+                       "the frames both ranges cover")
         let span = TimeRange.spanning([TimeRange(start: 2, end: 3, firstFrame: 60, lastFrame: 89), segment])
         XCTAssertEqual(span, TimeRange(start: 2, end: 18, firstFrame: 60, lastFrame: 539))
         XCTAssertEqual(TimeRange(start: 5, end: 3).end, 5, "an end before the start is clamped")

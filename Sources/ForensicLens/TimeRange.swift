@@ -30,11 +30,15 @@ public struct TimeRange: Sendable, Hashable, Codable {
     }
 
     /// The overlap between this range and `other`, or `nil` if they don't
-    /// overlap for any length of time.
+    /// overlap for any length of time. It keeps frame numbers when both
+    /// ranges have them (the frames they share); otherwise it has none.
     public func intersection(_ other: TimeRange) -> TimeRange? {
         let lower = max(start, other.start)
         let upper = min(end, other.end)
         guard upper > lower else { return nil }
+        if let first = firstFrame, let last = lastFrame, let otherFirst = other.firstFrame, let otherLast = other.lastFrame {
+            return TimeRange(start: lower, end: upper, firstFrame: max(first, otherFirst), lastFrame: min(last, otherLast))
+        }
         return TimeRange(start: lower, end: upper)
     }
 
