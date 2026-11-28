@@ -1,0 +1,70 @@
+name: Video verify (temporary)
+
+on:
+  push:
+    branches: [ci/video-verify]
+
+jobs:
+  series:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: swift-actions/setup-swift@v3
+        with:
+          swift-version: "6.3.3"
+          skip-verify-signature: true
+      - name: Build every commit of the series
+        shell: bash
+        run: |
+          set +e
+          git fetch -q origin main
+          failed=0
+          for c in $(git rev-list --reverse origin/main..HEAD~1); do
+            git checkout -q "$c"
+            if swift build --build-tests > build.log 2>&1; then
+              echo "::notice::OK $(git log -1 --format='%h %s')"
+            else
+              failed=1
+              msg="$(grep -E 'error:' build.log | head -8 | cut -c1-300 | tr '\n' '|')"
+              echo "::error::FAIL $(git log -1 --format='%h %s') :: ${msg}"
+            fi
+          done
+          exit $failed
+
+  wasm:
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Swift SDK for WebAssembly matching the toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq && apt-get install -y -qq curl binaryen >/dev/null
+          tag="$(swift --version 2>&1 | sed -n 's/.*(\(swift-[0-9.]*-RELEASE\)).*/\1/p' | head -n1)"
+          version="${tag#swift-}"; version="${version%-RELEASE}"
+          url="https://download.swift.org/swift-${version}-release/wasm-sdk/${tag}/${tag}_wasm.artifactbundle.tar.gz"
+          curl -fsSL "$url" -o /tmp/wasm-sdk.tar.gz
+          swift sdk install /tmp/wasm-sdk.tar.gz
+      - name: Build WASM module
+        shell: bash
+        run: |
+          set +e
+          scripts/wasm/build.sh 2>&1 | tee build.log
+          status=${PIPESTATUS[0]}
+          grep -E "error:" build.log | head -20 | while IFS= read -r l; do echo "::error::${l:0:900}"; done
+          exit $status
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Smoke test in Node
+        shell: bash
+        run: |
+          set +e
+          node web/smoke-test.mjs 2>&1 | tee smoke.log
+          status=${PIPESTATUS[0]}
+          body="$(sed -e 's/%/%25/g' smoke.log | awk '{printf "%s%%0A", $0}')"
+          if [ $status -eq 0 ]; then echo "::notice title=smoke::${body}"; else echo "::error title=smoke::${body}"; fi
+          exit $status
