@@ -641,7 +641,7 @@ Recognized containers are MP4, M4V, and 3GP; QuickTime MOV; Matroska MKV; WebM; 
 
 ### Setting up FFmpeg
 
-Install FFmpeg (any version from 4.4 on; it brings `ffprobe` along):
+Install FFmpeg, which brings `ffprobe` along. CI tests with the versions Homebrew and Ubuntu 24.04 ship; older releases back to 4.4 are supported but not tested.
 
 ```sh
 brew install ffmpeg            # macOS (Homebrew)
@@ -748,6 +748,46 @@ Technical details
 - `report`: the video-level `ForensicReport`, with `confidence` and `explanation` as for a photo.
 
 On video findings, `timeRanges` (seconds, with first and last frame numbers) appear on indicators and key findings. `timelineAgreements` appear next to `agreements` in the confidence. `--html-report` and `batch` are for images only.
+
+### Library usage
+
+```swift
+import ForensicLens
+import VideoForensics
+
+let config = try ConfigLoader.load(contentsOfFile: "forensiclens.yaml")
+let analyzer = try VideoAnalyzer.make(config: config)   // reads the video: section, finds ffmpeg/ffprobe
+let video = try analyzer.analyze(path: "clip.mp4")      // or analyze(path:only: ["gop"]) for one check
+
+print(VideoReportTextRenderer.render(video))
+for segment in video.timeline.segments {
+    print(segment.timeRange.start, segment.timeRange.end, segment.analyzerIDs)
+}
+print(video.report.confidence?.score ?? 0)             // the same calibrated confidence as for photos
+```
+
+Depend on the `VideoForensics` product for this. A target that depends on `ForensicLens` alone never builds or loads any of it.
+
+### Limitations
+
+- **Platform transcoding destroys most of the signal.** Video posted to social media or a messaging app has almost always been re-encoded by that platform, often more than once, at a lower bit rate and resolution and sometimes a different frame rate. Re-encoding replaces the original keyframe and timestamp structure with the platform's own, and that new structure is regular even where the original was cut. Heavy compression and downscaling also wash out the sensor-noise fingerprint and the color-filter pattern that `prnutemporal`, `prnu`, and `cfa` read. A clean report on such a file says very little. These checks are meant for originals or near-originals: the file from the camera or phone, or an export that wasn't recompressed by a third party.
+- **Encoding-structure findings have innocent explanations too.** Some situations produce the same irregularities as an edit:
+  - variable frame rate recording, which most phones use in low light;
+  - frames dropped during capture;
+  - some cameras' keyframe-on-demand behavior;
+  - joining clips in camera.
+
+  That's why `gop` carries a reliability of 0.5 and reads as evidence, not proof. A splice that was re-encoded as a whole, with its keyframes re-placed, leaves nothing for it to find.
+- **Cross-frame sensor noise needs fairly static, well-lit footage.** Video compression, fast motion, dark scenes, and especially digital stabilization weaken the fingerprint, or shift it from frame to frame. The check then reports *not assessed* (too weak) or, less often, a false inconsistency. Scene content that leaks into the noise residual can make frames of one scene agree more with each other than with frames of a different scene from the same camera, so a hard cut between very different scenes can look like a splice. A segment shorter than two sampled frames isn't reported at all.
+- **Sampling can miss things.** Image checks only see sampled frames. An edit confined to a few frames between two samples goes unseen by them, though `gop` still reads every packet. Each sampled frame's finding is attributed to the whole stretch up to the next sample, so the reported times are only as precise as the sampling rate.
+- **Frames aren't photos.** Video frames are chroma-subsampled and compressed with motion-compensated prediction, so some image checks behave differently than on photos:
+  - `noiselevel` and `aigenerated` can react to codec smoothing;
+  - `cfa` rarely survives the encode;
+  - the JPEG-specific checks are not applicable unless the video is Motion JPEG.
+
+  The per-frame reliability weights are the photo ones.
+- **No audio analysis, and one video stream.** Only the first video stream is analyzed. Audio, subtitles, and further video streams are ignored, and so is any rotation flag.
+- **Images-only output modes.** `--html-report` and `batch` handle images only; use `--json` for a video's complete report.
 
 ## Web Demo
 
@@ -1417,6 +1457,24 @@ The whole suite runs offline, without special privileges or real photos, against
 The HEIF/HEIC and WebP tests build their fixtures in-process too, with libheif and libwebp's own encoders, from the same synthetic pixels as every other test. `HEIFWebPDecodingTests.swift` checks format detection, that lossless WebP round-trips bit-exactly, that lossy WebP and HEIC keep their dimensions and colors, and that truncated or garbled files fail with a clear `ImageDecodingError` instead of crashing. `HEIFWebPMetadataTests.swift` checks EXIF extraction from hand-assembled HEIF (`Exif` item in `mdat` or `idat`) and WebP (`EXIF` chunk) containers, including malformed ones, and that `MetadataAnalyzer` scores them like JPEG. `JPEGSpecificDetectorApplicabilityTests.swift` checks that ELA, JPEG ghost, and double-compression detection report "not applicable" on HEIF and WebP, tiled or not. `HEIFWebPPipelineTests.swift` runs the full engine on HEIF and WebP files carrying a planted copy-move clone, PRNU splice, CFA splice, or edit after the EXIF thumbnail, and checks that each is found through the new decoders. `HEIFWebPBatchTests.swift` and `HEIFWebPEvaluationTests.swift` cover default extensions, `formats`, and skipping corrupt HEIF/WebP files in `batch` and `forensiclens-eval`. Tests that need libheif or libwebp skip themselves (with the install command) when the library isn't installed. CI installs both, plus libheif's HEVC encoder plugin for writing the fixtures, and sets `FORENSICLENS_REQUIRE_IMAGE_CODECS=1`, which turns a missing library into a failure instead of a skip.
 
 Confidence calibration and the narrative are tested on synthetic findings with hand-worked expected scores, and end to end. `ConfidenceCalibrationTests.swift` checks normalization against each detector's ceiling, reliability weighting (the noise-level check's strongest finding calibrates to 40 where the suspicion score says 80), and the evidence combination. `RegionAgreementCalibrationTests.swift` checks the agreement boost: PRNU and CFA on the same block give 76.6 against 69.8 apart, same-family detectors and whole-image detectors earn nothing, regions must overlap by a quarter, the boost is capped, and only the strongest area counts. `NotApplicableCalibrationTests.swift` checks the status of every kind of finding, real analyzer output on HEIF/WebP and tiny images included, and that not-applicable, unassessed, and failed detectors neither add nor dilute evidence; nothing assessable is "inconclusive". `NarrativeGeneratorTests.swift` and `NotApplicableNarrativeTests.swift` check, by key terms and structure rather than exact sentences, that the narrative names the right detectors and regions, leads with agreeing areas, differs between brief and full, merges runs of blocks into areas, and explains checks that didn't apply as such. `NarrativeEndToEndTests.swift` runs the engine on a synthetic image with a spliced block and a copy-move clone and checks the report points at both. `ReportOutputTests.swift`, `HTMLExplanationTests.swift`, `NarrativeCLITests.swift`, and `ReportConfigTests.swift` cover the text, JSON, and HTML output, `--narrative`, and the `report` config section.
+
+Video analysis has unit tests that need no FFmpeg and end-to-end tests that encode real files with it. `VideoProbeTests.swift` covers:
+- container sniffing, including HEIF and AVIF stills that must stay images and damaged files named by extension;
+- parsing of canned `ffprobe` JSON and packet output, including string-typed numbers and "N/A".
+
+`FrameSamplingTests.swift` covers sampling plans (every N frames, every K seconds, the even spread under the cap, timestamp gaps, and start offsets), the exact `ffmpeg` arguments, version parsing, reading whole frames off a pipe, and how the tools are found. `VideoConfigTests.swift` covers the `video` section. `GOPAnomalyTests.swift` runs the encoding-structure check on synthetic packet sequences:
+- a regular camera stream, with and without B-frames, and adaptive scene-cut keyframes, none of which may flag;
+- an encoder restart mid-stream, a segment with a different keyframe spacing, a cut leaving a timestamp gap, two recordings joined without re-timing, a stretch without the rest's B-frames, and corrupt packets, each of which must be found at the right frames;
+- the intra-only and too-short cases.
+
+`CrossFramePRNUTests.swift` covers the segment search on hand-built correlation matrices and on residuals of simulated captures from two sensors. `TimelineAggregationTests.swift` covers folding frame findings into video findings, the merged timeline, and the timeline agreement boost with hand-worked scores. `TimelineCalibrationTests.swift` and `TimelineNarrativeTests.swift` cover the time-range parts of calibration and the narrative.
+
+The end-to-end tests write their videos with the installed `ffmpeg` from synthetic frames (`VideoFixtures.swift`). `VideoSpliceEndToEndTests.swift` encodes a lossless clip whose last third comes from a second simulated sensor and checks that the full pipeline flags exactly that stretch on the timeline, in the narrative, and in the text and JSON output. `VideoEncodingEndToEndTests.swift` covers four cases:
+- an MPEG-4 clip with a regular keyframe cadence, which must come out clean;
+- the same clip with a keyframe forced in mid-GOP, which must be flagged at its time;
+- garbage, truncated, audio-only, and missing files, each of which must fail with a clear error.
+
+`VideoCLITests.swift` covers detection, the video options, and the video commands. `VideoIsolationTests.swift` checks that the image library doesn't depend on, import, or mention the video module, that a `video` config section changes nothing for images, and that without FFmpeg a video fails clearly while images still work. The FFmpeg-dependent tests skip themselves when FFmpeg isn't installed. CI installs it and sets `FORENSICLENS_REQUIRE_FFMPEG=1`, which turns a missing FFmpeg into a failure. A separate CI job builds the `ForensicLens` target alone, checks the video module wasn't compiled, and runs the whole suite with no FFmpeg available.
 
 The WebAssembly build has its own smoke test, `node web/smoke-test.mjs`, run after `scripts/wasm/build.sh` (see [Web Demo](#web-demo)). It also checks that reports carry the calibrated confidence and the narrative, and that combining per-analyzer runs gives the same ones as a full run. It isn't part of `swift test` or CI, since it needs the Swift SDK for WebAssembly.
 
