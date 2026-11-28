@@ -13,7 +13,7 @@
 
 A Swift library and CLI for spotting signs of digital manipulation in still images. It runs eight independent forensic techniques (Error Level Analysis, EXIF/metadata inconsistency checks, copy-move/clone detection, double JPEG compression detection, PRNU sensor-noise analysis, CFA demosaicing consistency, JPEG ghost detection, and EXIF thumbnail consistency), plus a check for statistical signals consistent with a fully AI-generated image and a fast noise-level consistency pre-check, and rolls the results into a single 0-100 suspicion score plus an itemized, human-readable report.
 
-Pure Swift and C, no Apple-only frameworks. Builds and tests on macOS and Linux. Reads BMP and PPM/PGM natively, JPEG metadata, and HEIF/HEIC (the iPhone default) and WebP through libheif and libwebp when they're installed. See [Supported Formats](#supported-formats).
+Pure Swift and C, no Apple-only frameworks. Builds and tests on macOS and Linux. Reads BMP and PPM/PGM natively, JPEG metadata, and HEIF/HEIC (the iPhone default) and WebP through libheif and libwebp when they're installed. See [Supported Formats](#supported-formats). Video files (MP4, MOV, MKV, WebM, AVI, MPEG-TS, ...) are analyzed too, frame by frame and across frames, when FFmpeg is installed. See [Video Forensics](#video-forensics).
 
 ## Why eight techniques instead of one
 
@@ -163,6 +163,7 @@ Above a configurable size threshold, `ForensicLensEngine` routes an image throug
 | Browser demo (WebAssembly, analysis runs client-side) | Yes, see [Web Demo](#web-demo) |
 | HEIF/HEIC and WebP input | Yes, with libheif / libwebp installed (loaded at run time; see [Supported Formats](#supported-formats)) |
 | Calibrated confidence score with a plain-language explanation (brief or full) and a technical appendix | Yes, see [Confidence Scoring and Reports](#confidence-scoring-and-reports) |
+| Video files: image checks on sampled frames, encoding-structure and cross-frame sensor-noise checks, timeline report | Yes, with FFmpeg installed (run as separate processes; see [Video Forensics](#video-forensics)) |
 | Third-party dependencies | None to build; libheif and libwebp are optional at run time |
 
 ### HTML visual report
@@ -607,6 +608,103 @@ Check by check:
 Library users get the same from `ForensicLensEngine.run`, or can apply it to findings of their own with `ReportExplainer`, `ConfidenceCalibrator`, and `NarrativeGenerator`, each usable on its own.
 
 **Limitations of the calibration.** The reliability weights are documented judgment calls taken from each detector's own limitations (see its section), not values fitted to a labeled benchmark. Combining evidence as independent assumes the detectors' errors are independent, which is only approximately true even across families. So treat the calibrated confidence as a well-ordered strength of evidence, not a probability you could bet on. To check how it behaves on your own images, run `forensiclens-eval` (which scores with the suspicion score) and compare against the calibrated scores in the JSON reports.
+
+## Video Forensics
+
+ForensicLens also analyzes video files. Give the CLI a video instead of an image and it's recognized automatically: from the file's leading bytes, or from its extension when the header is damaged. It then samples frames, runs the image checks on each sampled frame, adds two checks that only make sense across frames, and reports *when* in the video something was found. The report has the same calibrated confidence and plain-language narrative as a photo's.
+
+Video support is optional and kept apart from image analysis. It lives in its own `VideoForensics` module, which the `ForensicLens` library doesn't depend on. Decoding is done by the `ffmpeg` and `ffprobe` executables, run as separate processes only when a video is analyzed. Nothing needs FFmpeg to build, and image analysis never needs it to run. Without FFmpeg, a video fails with a clear "FFmpeg is not available" message, and images work as always.
+
+### What it checks
+
+- **The image checks, on sampled frames.** Each sampled frame goes through the same `ForensicLensEngine` a photo does: the same analyzers, config, and tiling, with the frame's decoded pixels as input. No detector knows it's looking at a video frame, and none is reimplemented for video. Per detector, the frames' findings are folded into one video-level finding. Its score is the strongest frame's score. Its time ranges are the stretches of video covered by the flagged frames: each sampled frame stands for the video up to the next sampled frame. Two kinds of check don't apply to decoded frames and are reported once as *not applicable*:
+  - the EXIF metadata and thumbnail checks, because decoded frames carry neither;
+  - the JPEG-specific checks (ELA, JPEG ghosts, double compression), unless the video is Motion JPEG. Other codecs use their own transforms and in-loop filtering, so there is no JPEG compression history to measure.
+- **Encoding structure (`gop`).** A camera or a single encoding pass usually writes a very regular stream: keyframes at a fixed spacing, timestamps one frame interval apart, and the same prediction structure (with or without B-frames) throughout. Cutting frames out, inserting a segment, or splicing in separately encoded material breaks that regularity at the edit. This check reads only the packet list (timestamps, sizes, and keyframe flags), so it decodes nothing and is fast on any length of video. It reports:
+  - a keyframe earlier or later than the stream's regular spacing, or a run of them;
+  - more time between two frames than the frame rate allows;
+  - repeated timestamps, and decode timestamps that run backwards;
+  - a stretch that uses B-frames when the rest doesn't, or the other way round;
+  - packets the demuxer flags as corrupt.
+
+  The keyframe rules only apply when one spacing accounts for at least 70% of keyframe intervals. Encoders that place keyframes at scene cuts have no such spacing, and the check skips those rules (and says so) rather than flag every cut. Intra-only codecs (Motion JPEG, ProRes, FFV1, ...) skip them too, because every frame is a keyframe.
+- **Cross-frame sensor noise (`prnutemporal`).** Every frame a camera records carries the same faint sensor fingerprint (PRNU). The check extracts each sampled frame's noise residual with the PRNU module's own extraction (`SensorNoiseResidual`), from a 512-pixel crop at the frame's center at full resolution. It then looks for the contiguous run of frames whose residuals agree least with the rest. A run of at least two sampled frames is flagged when two conditions hold:
+  - the other frames agree with each other (mean correlation at least 0.02, so there is a fingerprint to compare against);
+  - the run agrees with them less than half as well.
+
+  That's what a segment recorded with another camera, or generated or re-rendered, looks like. Black, blown-out, and flat frames are left out rather than counted as disagreeing.
+- **The timeline.** Flagged stretches from every check are merged into one timeline. Calibration treats time the way it treats image regions. When independent checks (different evidence families) flag overlapping stretches, by at least a quarter of the shorter one, the confidence gets the same agreement boost as two checks flagging one area of a photo. Only the single strongest agreement of either kind counts. The narrative leads with those stretches ("From 12.0 s to 18.0 s (frames 360-539), the video was flagged by ..."), and each flagged check says when it fired ("When: ...").
+
+### Containers and codecs
+
+Recognized containers are MP4, M4V, and 3GP; QuickTime MOV; Matroska MKV; WebM; AVI; MPEG transport stream (TS, MTS, M2TS); MPEG program stream (MPG, VOB); and FLV. HEIF/HEIC and AVIF still images share MP4's `ftyp` box. They are told apart by its brands and stay with image analysis, so an iPhone photo is never mistaken for a video. FFmpeg does the demuxing and decoding, so any codec your FFmpeg build can decode works: H.264, HEVC, VP8/VP9, AV1, MPEG-4 Part 2, Motion JPEG, ProRes, FFV1, and so on. Frames are analyzed as 8-bit RGB in display order, without applying the rotation flag a player would. Only the first video stream is analyzed; embedded cover art is skipped.
+
+### Commands
+
+```sh
+forensiclens-cli report clip.mp4                       # every check, on 12 frames spread over the video
+forensiclens-cli report clip.mov --narrative full      # with a check-by-check walkthrough
+forensiclens-cli report clip.mp4 --json > clip.json    # everything, including every sampled frame's findings
+forensiclens-cli report clip.mp4 --sample-every 0.5 --max-frames 60
+forensiclens-cli gop clip.mp4                          # encoding structure only: nothing is decoded
+forensiclens-cli prnutemporal interview.mkv --sample-every-frames 15
+forensiclens-cli clone clip.mp4 --max-frames 30        # one image check, on the sampled frames
+forensiclens-cli report clip.mp4 --ffmpeg /opt/ffmpeg/bin
+```
+
+The text report starts with what was analyzed, then the scores and the narrative, then three video-specific blocks:
+
+- the **timeline**: each flagged stretch, which checks flagged it, and what each observed;
+- one line per **sampled frame**: its time, frame number, image-check score, and which checks flagged it;
+- the **encoding structure** in one sentence.
+
+The technical details and calibration follow, as for a photo. The layout:
+
+```text
+ForensicLens Video Report
+=========================
+File: clip.mp4 (MP4; h264 High, 1920x1080, 30 fps, 24.0 s)
+Tags: encoder "...", created ...
+Sampled 12 of 720 frames (every 2.0 s)
+Decoded with: ffmpeg version ...
+
+Overall suspicion score: .../100 (...)
+Calibrated confidence: .../100 (...) -- 9 of 12 checks could examine this video
+
+What this means
+---------------
+...
+
+Timeline
+--------
+From 12.0 s to 16.0 s (frames 360-479): gop, prnutemporal (peak .../100)
+  - [gop] A keyframe at frame 360 (12.0 s) comes only 14 frames after the previous one; ...
+  - [prnutemporal] 2 sampled frames from 12.0 s to 16.0 s (frames 360-479) don't share the sensor noise of the rest of the video: ...
+
+Sampled frames:
+  0.0 s    frame 0      score 4/100
+  2.0 s    frame 60     score 3/100
+  ...
+
+Encoding structure: 720 frames, 12 keyframes, regularly one every 60 frames (2.0 s), with B-frames.
+
+Technical details
+-----------------
+...
+```
+
+`--json` prints a `VideoReport`:
+
+- `file` and `container`;
+- `metadata`: codec, profile, pixel format, size, frame rates, duration, frame count, bit rate, the encoder and creation-time tags;
+- `encoding`: the keyframe and timestamp structure;
+- `sampling`: the rule, planned and analyzed frames, the size frames were analyzed at, and anything the decoder reported;
+- `decoder`: the `ffmpeg -version` line, for reproducing the decode;
+- `timeline`: the segments and every sample;
+- `frames`: every sampled frame's own findings, regions included;
+- `report`: the video-level `ForensicReport`, with `confidence` and `explanation` as for a photo.
+
+On video findings, `timeRanges` (seconds, with first and last frame numbers) appear on indicators and key findings. `timelineAgreements` appear next to `agreements` in the confidence. `--html-report` and `batch` are for images only.
 
 ## Web Demo
 
