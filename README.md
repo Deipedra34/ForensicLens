@@ -639,6 +639,49 @@ Video support is optional and kept apart from image analysis. It lives in its ow
 
 Recognized containers are MP4, M4V, and 3GP; QuickTime MOV; Matroska MKV; WebM; AVI; MPEG transport stream (TS, MTS, M2TS); MPEG program stream (MPG, VOB); and FLV. HEIF/HEIC and AVIF still images share MP4's `ftyp` box. They are told apart by its brands and stay with image analysis, so an iPhone photo is never mistaken for a video. FFmpeg does the demuxing and decoding, so any codec your FFmpeg build can decode works: H.264, HEVC, VP8/VP9, AV1, MPEG-4 Part 2, Motion JPEG, ProRes, FFV1, and so on. Frames are analyzed as 8-bit RGB in display order, without applying the rotation flag a player would. Only the first video stream is analyzed; embedded cover art is skipped.
 
+### Setting up FFmpeg
+
+Install FFmpeg (any version from 4.4 on; it brings `ffprobe` along):
+
+```sh
+brew install ffmpeg            # macOS (Homebrew)
+sudo apt install ffmpeg        # Ubuntu / Debian
+sudo dnf install ffmpeg        # Fedora (from RPM Fusion)
+```
+
+Nothing has to be rebuilt afterwards. The tools are looked up each time a video is analyzed, in this order:
+
+1. An explicit path: `--ffmpeg <path>`, `video.ffmpegPath` in the config, or the `FORENSICLENS_FFMPEG_PATH` environment variable. Each can name the `ffmpeg` executable itself or the directory that holds it, and `ffprobe` is taken from the same place. `FORENSICLENS_FFPROBE_PATH` points at `ffprobe` separately, if it lives elsewhere. An explicit path that doesn't hold the tool is an error, so another copy is never used silently.
+2. The directories on `PATH`.
+3. The usual install locations: `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/snap/bin`.
+
+The report records the `ffmpeg -version` line it decoded with.
+
+**Why executables, not libraries, and what that means for licensing.** The package doesn't link FFmpeg's libraries (libavformat, libavcodec, ...). It runs the two command-line tools as separate processes and reads their output: JSON metadata, a packet list, and raw RGB frames on a pipe. Linking would have tied the build to FFmpeg's C headers and to an ABI that changes with every major version. It would also have made FFmpeg a build dependency on every platform, including the WebAssembly demo, which has no use for it. It would have put the license question into the package itself, too. FFmpeg is LGPL 2.1+ by default, and GPL when built with `--enable-gpl` components such as libx264 or libx265, which most distribution and Homebrew builds include. A program that links a GPL build becomes subject to the GPL. As it is, ForensicLens neither links nor redistributes FFmpeg. Users install whichever build they like, and its license governs that build. Calling an installed executable is ordinary use under either license. If you ship ForensicLens together with an FFmpeg binary, that FFmpeg's license terms apply to what you ship, as they would for any program you bundle.
+
+### Sampling and performance
+
+**Each sampled frame costs about as much as analyzing one photo of the same size**, because it goes through the same analyzers. Ten 1080p frames take about as long as ten 2-megapixel photos, and copy-move detection and PRNU dominate as they do for photos (see [Benchmarking](#benchmarking) for per-analyzer timings on your machine). Everything else is cheap:
+
+- reading the metadata and packet list;
+- the encoding-structure check;
+- the cross-frame comparison, a 512 x 512 residual per frame plus one correlation per pair;
+- decoding, done once front to back, with `ffmpeg` stopping after the last frame it needs.
+
+So the run time grows with the number of sampled frames and their size, not with the video's length. Memory stays at about one decoded frame plus 2 MB per frame kept for the cross-frame check, capped at 120 frames.
+
+The defaults are deliberately conservative: one frame every 2 seconds, at most 12 frames spread evenly over the whole video, at full resolution. A long video therefore gets 12 frames regardless of its length. A short clip gets one every 2 seconds.
+
+| To... | Use |
+|---|---|
+| Look closer at a short clip | `--sample-every 0.5` (or `--sample-every-frames 10`) and a higher `--max-frames` |
+| Cover a long video more densely | raise `--max-frames`; run time grows in proportion |
+| Find a short spliced segment with `prnutemporal` | sample densely enough that it spans at least 2 sampled frames |
+| Get a fast first look | `gop` alone (decodes nothing), or `--max-frame-size 720` |
+| Check one thing only | the check's own command: `gop`, `prnutemporal`, `clone`, `prnu`, ... |
+
+`--max-frame-size` (`video.maximumFrameDimension`) scales frames down before analysis. That speeds up every check, but resampling smooths away the sensor noise and color-filter pattern `prnu`, `cfa`, and `prnutemporal` measure. Keep it at 0 (full resolution) unless speed matters more than those checks. `video.frameAnalyzers` picks the image checks run per frame, and each is still subject to its own section's `enabled` flag. An empty list runs only the inter-frame checks.
+
 ### Commands
 
 ```sh
@@ -853,6 +896,17 @@ noiseLevel:
 report:
   narrative: true                # false = no plain-language explanation; the calibrated confidence is always included
   narrativeVerbosity: brief      # brief | full (full adds a check-by-check walkthrough); --narrative overrides both
+
+video:                           # video files only; see "Video Forensics"
+  enabled: true                  # false = refuse video input with a message
+  sampleEverySeconds: 2          # one frame every N seconds (--sample-every)
+  sampleEveryFrames: 0           # every Nth frame instead; 0 = use sampleEverySeconds (--sample-every-frames)
+  maximumFrames: 12              # at most this many frames, spread over the whole video (1-1000; --max-frames)
+  maximumFrameDimension: 0       # scale frames to this many px on the larger side first; 0 = full size (--max-frame-size)
+  frameAnalyzers: [ela, clone, doublecompression, prnu, cfa, jpegghost, aigenerated, noiselevel]
+  gopAnalysis: true              # the encoding-structure check (gop)
+  crossFramePRNU: true           # the cross-frame sensor-noise check (prnutemporal)
+  ffmpegPath:                    # ffmpeg, or its directory; empty = FORENSICLENS_FFMPEG_PATH, PATH, usual locations (--ffmpeg)
 ```
 
 ## Per-analyzer implementation notes
