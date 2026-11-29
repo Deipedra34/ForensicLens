@@ -15,6 +15,10 @@ let package = Package(
             name: "VideoForensics",
             targets: ["VideoForensics"]
         ),
+        .library(
+            name: "AudioForensics",
+            targets: ["AudioForensics"]
+        ),
         .executable(
             name: "forensiclens-cli",
             targets: ["forensiclens-cli"]
@@ -89,6 +93,21 @@ let package = Package(
             path: "Sources/HTMLReporting"
         ),
 
+        // MARK: - Audio forensics (optional)
+        //
+        // The audio checks -- waveform discontinuities, background-noise
+        // consistency, and codec re-encoding traces -- as pure functions of
+        // decoded samples (and, for the codec checks, packet sizes). Nothing
+        // here decodes a file: `VideoForensics` extracts audio through the
+        // same ffmpeg/ffprobe processes it decodes video with, so there is
+        // one decode path and no audio library. Like video support, it's
+        // optional; `ForensicLens` doesn't depend on it.
+        .target(
+            name: "AudioForensics",
+            dependencies: ["ForensicLens"],
+            path: "Sources/AudioForensics"
+        ),
+
         // MARK: - Video forensics (optional)
         //
         // Samples frames from a video and runs the image analyzers on them,
@@ -100,9 +119,13 @@ let package = Package(
         // build, and image analysis never needs it to run. `ForensicLens`
         // doesn't depend on this target and knows nothing about video. See
         // README.md, "Video Forensics".
+        //
+        // It is the FFmpeg-backed media module: it also extracts audio
+        // tracks (from videos and from standalone audio files) for the
+        // checks in `AudioForensics`.
         .target(
             name: "VideoForensics",
-            dependencies: ["ForensicLens", "ImageDecoding"],
+            dependencies: ["ForensicLens", "ImageDecoding", "AudioForensics"],
             path: "Sources/VideoForensics"
         ),
 
@@ -186,7 +209,7 @@ let package = Package(
         // MARK: - Tests
         .testTarget(
             name: "ForensicLensTests",
-            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
+            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "AudioForensics", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
             path: "Tests/ForensicLensTests"
         )
     ]
