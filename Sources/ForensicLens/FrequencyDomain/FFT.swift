@@ -25,27 +25,30 @@ import Foundation
 /// zero-pad up to `nextPowerOfTwo`. A plain-Swift radix-2 transform is
 /// several times slower than vDSP, but it only runs once per analyzed image
 /// in reference mode, so it doesn't decide the analyzer's overall cost.
-enum FFT {
-    static func isPowerOfTwo(_ n: Int) -> Bool {
+///
+/// The 1D transform is public so other modules (audio analysis's spectra,
+/// for one) share it rather than carrying a second FFT.
+public enum FFT {
+    public static func isPowerOfTwo(_ n: Int) -> Bool {
         n > 0 && (n & (n - 1)) == 0
     }
 
     /// The smallest power of two `>= n` (1 for `n <= 1`).
-    static func nextPowerOfTwo(_ n: Int) -> Int {
+    public static func nextPowerOfTwo(_ n: Int) -> Int {
         var size = 1
         while size < n { size <<= 1 }
         return size
     }
 
     /// Precomputed bit-reversal order and twiddle factors for one size.
-    struct Plan {
-        let size: Int
+    public struct Plan: Sendable {
+        public let size: Int
         let bitReversed: [Int]
         let cosines: [Double]
         let sines: [Double]
 
         /// `nil` unless `size` is a power of two.
-        init?(size: Int) {
+        public init?(size: Int) {
             guard FFT.isPowerOfTwo(size) else { return nil }
             self.size = size
 
@@ -73,7 +76,7 @@ enum FFT {
     /// long). The forward transform uses the `e^(-2*pi*i*k*n/N)` kernel; the
     /// inverse uses `e^(+2*pi*i*k*n/N)` and divides by `N`, so a forward
     /// transform followed by an inverse returns the input.
-    static func transform(_ real: inout [Double], _ imaginary: inout [Double], plan: Plan, inverse: Bool) {
+    public static func transform(_ real: inout [Double], _ imaginary: inout [Double], plan: Plan, inverse: Bool) {
         let n = plan.size
         guard real.count == n, imaginary.count == n, n > 1 else { return }
 
