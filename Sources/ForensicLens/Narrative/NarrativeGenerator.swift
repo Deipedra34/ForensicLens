@@ -102,7 +102,7 @@ public struct NarrativeGenerator: Sendable {
         if confidence.agreements.contains(where: \.applied) {
             agreement = " and extra weight where independent checks point at the same area"
         } else if confidence.timelineAgreements.contains(where: \.applied) {
-            agreement = " and extra weight where independent checks point at the same part of the video"
+            agreement = " and extra weight where independent checks point at the same part of the \(subject.noun)"
         } else {
             agreement = ""
         }
@@ -133,10 +133,10 @@ public struct NarrativeGenerator: Sendable {
             let names = agreement.analyzerIDs.map { catalog.wording(for: $0).name }
             let when = Self.capitalized(TimeRangeDescriber.describe(agreement.timeRange))
             let weight = agreement.applied
-                ? "These checks look for different kinds of traces, so their agreement on the same part of the video is the strongest evidence in this report."
+                ? "These checks look for different kinds of traces, so their agreement on the same part of the \(subject.noun) is the strongest evidence in this report."
                 : "Independent checks agree here too."
             result.append(ReportExplanation.KeyFinding(
-                text: "\(when), the video was flagged by \(RegionDescriber.joined(names)). \(weight)",
+                text: "\(when), the \(subject.noun) was flagged by \(RegionDescriber.joined(names)). \(weight)",
                 analyzerIDs: agreement.analyzerIDs,
                 regions: [],
                 timeRanges: [agreement.timeRange]

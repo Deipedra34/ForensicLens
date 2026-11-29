@@ -59,17 +59,30 @@ public enum TimeRangeDescriber {
     }
 }
 
-/// What a narrative is about: a still image or a video. Only changes the
-/// nouns ("this image" or "this video"); the rules are the same.
+/// What a narrative is about: a still image, a video, or an audio
+/// recording. Only changes the nouns ("this image", "this video", "this
+/// recording"); the rules are the same.
 public enum NarrativeSubject: String, Sendable, Codable {
     case image
     case video
+    case audio
 
-    /// "image" or "video".
-    var noun: String { rawValue }
+    /// "image", "video", or "recording".
+    var noun: String {
+        switch self {
+        case .image: return "image"
+        case .video: return "video"
+        case .audio: return "recording"
+        }
+    }
 
-    /// What a check can wrongly flag: "untouched photos" or "untouched videos".
+    /// What a check can wrongly flag: "untouched photos", "untouched
+    /// videos", or "untouched recordings".
     var untouched: String {
-        self == .image ? "untouched photos" : "untouched videos"
+        switch self {
+        case .image: return "untouched photos"
+        case .video: return "untouched videos"
+        case .audio: return "untouched recordings"
+        }
     }
 }
