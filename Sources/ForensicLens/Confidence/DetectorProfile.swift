@@ -4,7 +4,10 @@
 /// detection all read the image's JPEG compression history, and PRNU and the
 /// noise-level check both read its sensor noise. `encodingStructure` is the
 /// way a video file was encoded (its keyframes and timestamps), which no
-/// image analyzer reads.
+/// image analyzer reads. `audioWaveform` (the continuity of a recording's
+/// waveform) and `audioNoise` (its background noise) are read only by audio
+/// analysis; an audio codec's re-encoding traces are `compressionHistory`,
+/// like a JPEG's.
 public enum EvidenceFamily: String, Sendable, Codable, CaseIterable {
     case compressionHistory
     case sensorNoise
@@ -14,6 +17,8 @@ public enum EvidenceFamily: String, Sendable, Codable, CaseIterable {
     case thumbnail
     case generation
     case encodingStructure
+    case audioWaveform
+    case audioNoise
     case other
 }
 
