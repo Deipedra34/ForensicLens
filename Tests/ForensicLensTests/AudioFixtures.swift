@@ -1,4 +1,5 @@
 import Foundation
+import ForensicLens
 @testable import AudioForensics
 
 /// Synthetic audio for the audio tests: tones, seeded noise, and ways of
@@ -58,6 +59,40 @@ enum AudioFixtures {
             phase += 2 * Double.pi * frequency / Double(sampleRate)
         }
         return mix(samples, noise(sigma: sigma, count: count, seed: seed))
+    }
+
+    /// `samples` with everything above `cutoff` Hz removed: the sharp
+    /// low-pass a lossy encoder applies before it codes anything. A
+    /// brick-wall filter on 4096-sample FFT blocks, overlap-added with a
+    /// square-root Hann window on both sides so the blocks join smoothly.
+    static func lowpassed(_ samples: [Float], cutoff: Double, sampleRate: Int = sampleRate) -> [Float] {
+        let size = 4096
+        let hop = size / 2
+        guard let plan = FFT.Plan(size: size) else { return samples }
+        let window = (0..<size).map { (0.5 - 0.5 * cos(2 * Double.pi * Double($0) / Double(size))).squareRoot() }
+        let cutoffBin = Int(cutoff * Double(size) / Double(sampleRate))
+        var output = [Double](repeating: 0, count: samples.count)
+        var start = -hop
+        while start < samples.count {
+            var real = [Double](repeating: 0, count: size)
+            var imaginary = [Double](repeating: 0, count: size)
+            for offset in 0..<size {
+                let index = start + offset
+                if index >= 0, index < samples.count { real[offset] = Double(samples[index]) * window[offset] }
+            }
+            FFT.transform(&real, &imaginary, plan: plan, inverse: false)
+            for bin in 0..<size where min(bin, size - bin) > cutoffBin {
+                real[bin] = 0
+                imaginary[bin] = 0
+            }
+            FFT.transform(&real, &imaginary, plan: plan, inverse: true)
+            for offset in 0..<size {
+                let index = start + offset
+                if index >= 0, index < samples.count { output[index] += real[offset] * window[offset] }
+            }
+            start += hop
+        }
+        return output.map { Float($0) }
     }
 
     static func signal(_ samples: [Float], sampleRate: Int = sampleRate) -> AudioSignal {
