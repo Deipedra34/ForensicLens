@@ -142,6 +142,10 @@ public enum VideoContainer: String, Sendable, Codable, CaseIterable {
             offset += 4
         }
 
+        if AudioContainer.audioBrands.contains(major) {
+            // An MPEG-4 audio file (M4A): audio analysis takes it.
+            return nil
+        }
         if major == "qt  " {
             return .quickTime
         }
