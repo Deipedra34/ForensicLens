@@ -107,13 +107,20 @@ public struct VideoProbe: Sendable {
     ///   the file, `.noVideoStream` if it has no video stream, or
     ///   `.unsupportedVideo` if the stream has no usable frame size.
     public func metadata(of path: String) throws -> VideoMetadata {
+        try Self.parseMetadata(json: probeJSON(path), file: path)
+    }
+
+    /// `ffprobe`'s JSON description of the file's container and streams.
+    ///
+    /// - Throws: `VideoForensicsError.probeFailed` if `ffprobe` can't read it.
+    func probeJSON(_ path: String) throws -> Data {
         let result = try FFmpegTools.run(tools.ffprobe, arguments: [
             "-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-i", Self.inputArgument(path),
         ])
         guard result.status == 0 else {
             throw VideoForensicsError.probeFailed("\(path): \(result.stderr.isEmpty ? "ffprobe exited with status \(result.status)" : result.stderr)")
         }
-        return try Self.parseMetadata(json: result.stdout, file: path)
+        return result.stdout
     }
 
     /// Parses `ffprobe -print_format json -show_format -show_streams`

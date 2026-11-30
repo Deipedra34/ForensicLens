@@ -21,6 +21,10 @@ public enum VideoForensicsError: Error, Equatable, CustomStringConvertible {
     case decodeFailed(String)
     /// A `video:` config setting is missing a valid value.
     case invalidConfig(String)
+    /// The file has no audio stream (when only audio analysis applies).
+    case noAudioStream(String)
+    /// The audio stream can't be analyzed (no sample rate, nothing decodable).
+    case unsupportedAudio(String)
 
     public var description: String {
         switch self {
@@ -37,7 +41,11 @@ public enum VideoForensicsError: Error, Equatable, CustomStringConvertible {
         case .decodeFailed(let detail):
             return "Could not decode the video's frames: \(detail)"
         case .invalidConfig(let detail):
-            return "Invalid video config: \(detail)"
+            return "Invalid config: \(detail)"
+        case .noAudioStream(let detail):
+            return "No audio stream: \(detail)"
+        case .unsupportedAudio(let detail):
+            return "Unsupported audio: \(detail)"
         }
     }
 }
