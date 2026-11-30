@@ -385,3 +385,41 @@ video:
   # searches FORENSICLENS_FFMPEG_PATH, PATH, /opt/homebrew/bin,
   # /usr/local/bin, and /usr/bin.
   ffmpegPath:
+
+audio:
+  # Settings for audio: standalone audio files (WAV, AIFF, MP3, AAC, M4A,
+  # FLAC, Ogg/Opus, ...), which the CLI recognizes automatically, and the
+  # audio track of a video. Like video, audio is decoded by ffmpeg; see
+  # README.md, "Audio Forensics". Every audio check is a supporting signal:
+  # each has innocent explanations that are common in real recordings.
+  enabled: true
+
+  # Look for places where the waveform jumps within a single sample, as it
+  # does where two recordings are cut together without a crossfade.
+  waveformDiscontinuity: true
+
+  # How many times larger than its surroundings (over the second around it,
+  # and within a few milliseconds of it) a jump must be. Lower is more
+  # sensitive and flags more clicks and glitches. At least 4.
+  discontinuityThreshold: 12
+
+  # Compare the background noise (room tone, hiss) between the quiet moments
+  # across the track: audio from another recording carries its own.
+  noiseFloorConsistency: true
+
+  # How many dB a stretch's background must differ from the usual one (the
+  # cutoff widens automatically for recordings whose background varies a
+  # lot). Lower is more sensitive. At least 1.
+  noiseFloorThreshold: 6
+
+  # Look for re-encoding traces: a stretch with a different encoder
+  # bandwidth or bitrate, and a whole track encoded from a lower-quality one.
+  codecAnalysis: true
+
+  # How many Hz a stretch's bandwidth must differ from the usual one. At
+  # least 250.
+  bandwidthTolerance: 1500
+
+  # Decode and analyze only the first this-many seconds of a track (0 for
+  # all of it). A decoded second takes about 190 kB at 48 kHz.
+  maximumDuration: 600

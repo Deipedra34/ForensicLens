@@ -95,8 +95,8 @@ final class TimelineNarrativeTests: XCTestCase {
         XCTAssertEqual(config.prnu.blockSize, 32)
         XCTAssertEqual(config.moduleSettings["video"], ["sampleEverySeconds": "2.5", "crossFramePRNU": "false"])
         XCTAssertTrue(ConfigLoader.moduleSections.contains("video"))
-        XCTAssertThrowsError(try ConfigLoader.parse("audio:\n  enabled: true")) { error in
-            XCTAssertEqual(error as? ConfigError, .unknownKey(section: "audio", key: "enabled"), "other unknown sections are still rejected")
+        XCTAssertThrowsError(try ConfigLoader.parse("lidar:\n  enabled: true")) { error in
+            XCTAssertEqual(error as? ConfigError, .unknownKey(section: "lidar", key: "enabled"), "other unknown sections are still rejected")
         }
         XCTAssertTrue(ForensicLensConfig.default.moduleSettings.isEmpty)
     }
