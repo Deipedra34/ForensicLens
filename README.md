@@ -789,6 +789,75 @@ Depend on the `VideoForensics` product for this. A target that depends on `Foren
 - **No audio analysis, and one video stream.** Only the first video stream is analyzed. Audio, subtitles, and further video streams are ignored, and so is any rotation flag.
 - **Images-only output modes.** `--html-report` and `batch` handle images only; use `--json` for a video's complete report.
 
+## Audio Forensics
+
+ForensicLens analyzes audio too: standalone audio files and the audio track of a video. An unedited recording has one encoder's characteristics, one background, and a waveform that never jumps. A stretch spliced in from another recording, cut out, or re-saved through a different encoder tends to leave at least one of three traces:
+- an abrupt jump in the waveform at the cut;
+- a background noise that doesn't match the rest;
+- the codec traces of a different, or earlier, encode.
+
+Audio support is built like video support. The `AudioForensics` module holds the checks as pure functions of decoded samples and packet sizes, with no knowledge of files or FFmpeg. `VideoForensics` decodes the audio with the same `ffmpeg` and `ffprobe` processes it uses for video frames. That gives one decode path and no audio library, and FFmpeg's licensing stays as described in [Video Forensics](#video-forensics). The `ForensicLens` image library depends on neither module.
+
+### Formats
+
+The CLI recognizes these audio files from their leading bytes, or from their extension when the header is damaged:
+
+| Format | Extensions | Typical codecs |
+|---|---|---|
+| WAV | `.wav` | PCM (8 to 32-bit, float) |
+| AIFF / AIFC | `.aiff`, `.aif`, `.aifc` | PCM |
+| MP3 | `.mp3` (with or without ID3) | MPEG-1/2 Layer III |
+| AAC (ADTS) | `.aac` | AAC |
+| M4A | `.m4a`, `.m4b` | AAC, ALAC |
+| FLAC | `.flac` | FLAC |
+| Ogg | `.ogg`, `.oga`, `.opus` | Vorbis, Opus, FLAC |
+
+Audio-only Matroska (`.mka`), WebM, MP4, and MOV files are sniffed as video containers first. When they turn out to have no video stream, they fall back to audio analysis. M4A files are told apart from MP4 movies by their `ftyp` brand. Any codec your FFmpeg build decodes works inside these containers. The first audio stream is decoded, mixed down to mono (a splice or a re-encode affects every channel at once), and resampled to at most 48 kHz.
+
+### The checks
+
+- **Waveform continuity (`audiosplice`).** A continuous recording changes smoothly from sample to sample; even a sudden, loud sound builds up over a few milliseconds. Two pieces of audio cut together without a crossfade join at whatever values they had, so the waveform steps within a single sample: an amplitude and phase discontinuity. The check finds those steps through the waveform's second difference. A step counts when its second difference is at least 12 times (`audio.discontinuityThreshold`) both of these:
+  - the typical value over the surrounding second, so it stands out from the recording;
+  - the median within 5 ms of it, so it's a single-sample event and not a natural attack.
+
+  It then compares 200 ms on either side. A level change of at least 6 dB, and a change in the spectral envelope's shape well beyond what the track shows between any neighboring stretches, each raise the weight. A lone click scores 40 to 45; a cut between two different recordings scores up to 85. With white noise, the largest second difference in a second of audio is about six times the typical one, so the threshold leaves a wide margin.
+- **Codec traces (`audiocodec`).** The audio counterpart of the JPEG ghost and double-compression checks. Lossy encoders discard everything above a cutoff chosen from the bitrate: roughly 16 kHz for 128 kbit/s MP3, 11 kHz at 64 kbit/s, lower for voice settings. That leaves a sharp edge in the spectrum, and no later encode can restore what an earlier one removed. The check uses that edge three ways:
+  - **Bandwidth per second.** Each one-second window's spectrum is reduced to 250 Hz bands. A cutoff is the highest edge where the level drops by at least 25 dB across a kilohertz and never comes back. Two or more windows whose bandwidth differs from the track's median by at least 1.5 kHz (`audio.bandwidthTolerance`) are reported. That catches a stretch encoded at another bitrate or by another encoder, or a lossy clip pasted into a lossless recording, even after the whole file is re-encoded.
+  - **Bitrate per second**, from the packet sizes the container lists (lossy codecs only; nothing is decoded). A constant-bitrate stream should never change. A variable-bitrate stream should vary around one level, so a stretch must differ by 35% and four times the stream's own spread.
+  - **An earlier, lower-quality encode** of the whole track, the counterpart of double JPEG compression. A 256 kbit/s MP3 whose audio stops at 11 kHz was most likely made from a 64 kbit/s file. A lossless file (WAV, FLAC, ALAC) with a sharp cutoff below 16 kHz was lossy-encoded before.
+
+  What doesn't carry over from JPEG is the quantization grid. JPEG ghosts rely on an aligned 8x8 DCT grid with fixed quantization tables, while audio codecs use overlapping, adaptively switched transform windows and adapt their quantization frame by frame. So this check reads the spectrum's edge, the one trace that reliably survives decoding, rather than per-coefficient quantization.
+- **Background noise (`audionoise`).** The audio counterpart of the image noise-level consistency check. Room tone, hiss, and hum stay put while speech or music comes and goes, and audio from another recording carries its own. Each half-second window's noise floor is the 10th-percentile level of its 20 ms frames, which are the quiet moments between words or notes. Two or more consecutive windows that differ from the track's median floor are reported, provided they are a minority of the track. The difference must be at least 6 dB (`audio.noiseFloorThreshold`), or three times the track's own spread when its floor naturally varies.
+
+### On the timeline, in the confidence, in the narrative
+
+Audio findings carry time ranges like video findings, and go through the same timeline, calibration, and narrative:
+- **In a video,** they sit on the video's timeline next to the frame and encoding-structure findings. The three audio checks read their own evidence families (`audioWaveform`, `audioNoise`, and `compressionHistory` for the codec). A cut in the soundtrack that lines up with a keyframe the encoding-structure check flagged is two independent traces agreeing, and earns the agreement boost.
+- **For an audio file,** the narrative speaks of "the recording" instead of "the image" or "the video".
+
+Each audio check is weighted as a supporting signal: reliability 0.5 for the waveform, 0.55 for the codec, and 0.4 for the background (see the limitations below).
+
+### Commands
+
+```sh
+forensiclens-cli report interview.wav                    # every audio check
+forensiclens-cli report voicemail.m4a --narrative full
+forensiclens-cli report podcast.mp3 --json > podcast.json
+forensiclens-cli audiosplice interview.wav               # one audio check: audiosplice, audiocodec, or audionoise
+forensiclens-cli report podcast.mp3 --max-audio-duration 0   # the whole track, not just the first 10 minutes
+forensiclens-cli report clip.mp4                         # a video: frames, encoding structure, and its audio track
+forensiclens-cli audiosplice clip.mp4                    # only the video's audio track, nothing decoded from the picture
+```
+
+An audio report has the same layout as a photo's or a video's:
+- what was analyzed: format, codec, sample rate, channels, bitrate, duration, encoder tag, and how much was decoded at what rate;
+- the scores and the narrative;
+- the timeline;
+- what the checks measured across the track: noise floor, bandwidth, and bitrate;
+- the technical details and calibration.
+
+A video report adds an "Audio track" line. If the audio track couldn't be decoded, the report says it was skipped and why, the three audio checks show as *failed*, and the CLI prints a warning on stderr. The rest of the video is analyzed as usual. `--json` prints an `AudioReport` (`file`, `container`, `audio`, `decoder`, `timeline`, `report`). A video's JSON gains `audio`, the same per-track analysis: metadata, analyzed duration and rate, findings, noise floor, bandwidth, and bitrate. It also gains `audioSkipped`. `--html-report` and `batch` are for images only. A `batch` run whose `--extensions` include audio files skips them as unreadable images, the way it skips any file it can't decode.
+
 ## Web Demo
 
 `web/` is a static page that runs the full analysis pipeline in the browser: every analyzer the CLI runs, from ELA and EXIF/metadata through the AI-generated image check and the noise-level check. It uses the same `ForensicLensEngine` and analyzers as the CLI, compiled to WebAssembly. Pick or drag in an image to get the overall suspicion score, a "What this means" card with the calibrated confidence and the plain-language explanation (with the check-by-check walkthrough behind a disclosure), each analyzer's score, summary, and indicators, and the flagged regions drawn over the image (one toggleable color per analyzer, as in the HTML report). A "Try a sample" button loads a bundled copy-move forgery.
