@@ -13,7 +13,7 @@
 
 A Swift library and CLI for spotting signs of digital manipulation in still images. It runs eight independent forensic techniques (Error Level Analysis, EXIF/metadata inconsistency checks, copy-move/clone detection, double JPEG compression detection, PRNU sensor-noise analysis, CFA demosaicing consistency, JPEG ghost detection, and EXIF thumbnail consistency), plus a check for statistical signals consistent with a fully AI-generated image and a fast noise-level consistency pre-check, and rolls the results into a single 0-100 suspicion score plus an itemized, human-readable report.
 
-Pure Swift and C, no Apple-only frameworks. Builds and tests on macOS and Linux. Reads BMP and PPM/PGM natively, JPEG metadata, and HEIF/HEIC (the iPhone default) and WebP through libheif and libwebp when they're installed. See [Supported Formats](#supported-formats). Video files (MP4, MOV, MKV, WebM, AVI, MPEG-TS, ...) are analyzed too, frame by frame and across frames, when FFmpeg is installed. See [Video Forensics](#video-forensics).
+Pure Swift and C, no Apple-only frameworks. Builds and tests on macOS and Linux. Reads BMP and PPM/PGM natively, JPEG metadata, and HEIF/HEIC (the iPhone default) and WebP through libheif and libwebp when they're installed. See [Supported Formats](#supported-formats). Video files (MP4, MOV, MKV, WebM, AVI, MPEG-TS, ...) are analyzed too, frame by frame and across frames, and so are audio files (WAV, MP3, AAC/M4A, FLAC, Ogg, ...) and videos' soundtracks, when FFmpeg is installed. See [Video Forensics](#video-forensics) and [Audio Forensics](#audio-forensics).
 
 ## Why eight techniques instead of one
 
@@ -164,6 +164,7 @@ Above a configurable size threshold, `ForensicLensEngine` routes an image throug
 | HEIF/HEIC and WebP input | Yes, with libheif / libwebp installed (loaded at run time; see [Supported Formats](#supported-formats)) |
 | Calibrated confidence score with a plain-language explanation (brief or full) and a technical appendix | Yes, see [Confidence Scoring and Reports](#confidence-scoring-and-reports) |
 | Video files: image checks on sampled frames, encoding-structure and cross-frame sensor-noise checks, timeline report | Yes, with FFmpeg installed (run as separate processes; see [Video Forensics](#video-forensics)) |
+| Audio files and video soundtracks: waveform splice, codec re-encoding, and background-noise checks on the same timeline | Yes, with FFmpeg installed (the same decode path; see [Audio Forensics](#audio-forensics)) |
 | Third-party dependencies | None to build; libheif and libwebp are optional at run time |
 
 ### HTML visual report
@@ -786,7 +787,7 @@ Depend on the `VideoForensics` product for this. A target that depends on `Foren
   - the JPEG-specific checks are not applicable unless the video is Motion JPEG.
 
   The per-frame reliability weights are the photo ones.
-- **No audio analysis, and one video stream.** Only the first video stream is analyzed. Audio, subtitles, and further video streams are ignored, and so is any rotation flag.
+- **One video stream.** Only the first video stream is analyzed, and its rotation flag is ignored. The first audio track is analyzed alongside it (see [Audio Forensics](#audio-forensics)); subtitles and further streams are ignored.
 - **Images-only output modes.** `--html-report` and `batch` handle images only; use `--json` for a video's complete report.
 
 ## Audio Forensics
@@ -857,6 +858,31 @@ An audio report has the same layout as a photo's or a video's:
 - the technical details and calibration.
 
 A video report adds an "Audio track" line. If the audio track couldn't be decoded, the report says it was skipped and why, the three audio checks show as *failed*, and the CLI prints a warning on stderr. The rest of the video is analyzed as usual. `--json` prints an `AudioReport` (`file`, `container`, `audio`, `decoder`, `timeline`, `report`). A video's JSON gains `audio`, the same per-track analysis: metadata, analyzed duration and rate, findings, noise floor, bandwidth, and bitrate. It also gains `audioSkipped`. `--html-report` and `batch` are for images only. A `batch` run whose `--extensions` include audio files skips them as unreadable images, the way it skips any file it can't decode.
+
+### Configuration and performance
+
+```yaml
+audio:
+  enabled: true                  # false = refuse audio files with a message; videos are analyzed without their audio
+  waveformDiscontinuity: true    # audiosplice
+  discontinuityThreshold: 12     # how much a jump must stand out (min 4; lower = more sensitive, more clicks)
+  noiseFloorConsistency: true    # audionoise
+  noiseFloorThreshold: 6         # dB a stretch's background must differ (min 1)
+  codecAnalysis: true            # audiocodec
+  bandwidthTolerance: 1500       # Hz a stretch's bandwidth must differ (min 250)
+  maximumDuration: 600           # seconds analyzed from the start (0 = all; --max-audio-duration)
+```
+
+FFmpeg is found the same way as for video, including `--ffmpeg` and `video.ffmpegPath`. Audio is cheap next to video frames. A track is decoded once, and every check is a pass or two over the samples plus averaged FFTs of a few frames per second. Memory is what `maximumDuration` bounds: a decoded second takes about 190 kB at 48 kHz, so the default ten minutes is about 115 MB. Raise it, or set it to 0, for longer recordings when memory allows.
+
+### Limitations
+
+- **Heavily compressed and re-shared audio says little.** Voice calls, voice messages, and audio that went through social-media or messaging re-encodes are low-bitrate. Often they are also resampled, mixed down, run through noise suppression, and loudness-normalized. Those steps smear waveform steps, flatten or reshape the background, and impose the platform's own uniform bandwidth on the whole file, a cut-in stretch included. A clean result on such a file is weak evidence. The checks are meant for originals: the recorder's file, or an export that wasn't recompressed by a third party.
+- **The background can change for real.** The recorder moves, someone opens a window, the device or room changes mid-recording, or noise reduction kicks in, and the noise floor changes with it. A stretch with no pauses at all measures its foreground rather than its background. That's why `audionoise` has the lowest weight of the three.
+- **Not every break is a cut, and not every cut breaks.** Clicks, dropouts, buffer glitches, and digital clipping in an unedited recording step the waveform too. They usually lack the level and spectral change around a real splice, so they score low, but they do score. A crossfaded edit, even a 10 ms one, leaves no step at all for `audiosplice` to find; the other two checks may still catch it. A track dense with sharp transients (crackle, heavy distortion, some percussion) is reported as *not assessed* rather than guessed at.
+- **Bandwidth needs high-frequency content.** Quiet passages, and material that has little energy near the codec's cutoff (much speech, low-passed music), can't show where an encoder cut. Those windows are left out, and short or quiet tracks aren't assessed. Variable-bitrate encoders and some AAC encoders vary their bandwidth with the content, which blurs the comparison.
+- **One track, mixed to mono, from the start.** Only the first audio stream is analyzed, mixed to mono. By default only its first ten minutes are analyzed (`audio.maximumDuration`). An edit affecting one channel only is diluted by the mixdown.
+- **Timing in a video is approximate.** Audio times are measured from the first decoded sample and video times from the first frame. In most files both start together, but a container that offsets them shifts the audio findings on the timeline by that offset.
 
 ## Web Demo
 
@@ -1016,6 +1042,16 @@ video:                           # video files only; see "Video Forensics"
   gopAnalysis: true              # the encoding-structure check (gop)
   crossFramePRNU: true           # the cross-frame sensor-noise check (prnutemporal)
   ffmpegPath:                    # ffmpeg, or its directory; empty = FORENSICLENS_FFMPEG_PATH, PATH, usual locations (--ffmpeg)
+
+audio:                           # audio files and videos' soundtracks; see "Audio Forensics"
+  enabled: true
+  waveformDiscontinuity: true    # audiosplice
+  discontinuityThreshold: 12     # min 4; lower = more sensitive
+  noiseFloorConsistency: true    # audionoise
+  noiseFloorThreshold: 6         # dB, min 1
+  codecAnalysis: true            # audiocodec
+  bandwidthTolerance: 1500       # Hz, min 250
+  maximumDuration: 600           # seconds from the start; 0 = all (--max-audio-duration)
 ```
 
 ## Per-analyzer implementation notes
@@ -1544,6 +1580,18 @@ The end-to-end tests write their videos with the installed `ffmpeg` from synthet
 - garbage, truncated, audio-only, and missing files, each of which must fail with a clear error.
 
 `VideoCLITests.swift` covers detection, the video options, and the video commands. `VideoIsolationTests.swift` checks that the image library doesn't depend on, import, or mention the video module, that a `video` config section changes nothing for images, and that without FFmpeg a video fails clearly while images still work. The FFmpeg-dependent tests skip themselves when FFmpeg isn't installed. CI installs it and sets `FORENSICLENS_REQUIRE_FFMPEG=1`, which turns a missing FFmpeg into a failure. A separate CI job builds the `ForensicLens` target alone, checks the video module wasn't compiled, and runs the whole suite with no FFmpeg available.
+
+Audio analysis is tested the same way, from the pure checks up:
+- **`WaveformDiscontinuityTests.swift`** checks that a hard cut between two synthetic recordings is found within a millisecond, with its level and spectral change. It also checks that these produce no break: a phase-continuous glide in pitch and loudness, a 20 ms crossfade, a sound with a 10 ms attack, and plain noise and tones. A single click must be only a weak signal.
+- **`NoiseFloorConsistencyTests.swift`** covers floor levels with exact answers, and a synthetic recording with a noisier stretch between its sounds.
+- **`CodecBandwidthTests.swift`** low-passes noise the way an encoder does, with an overlap-added brick-wall FFT filter. It checks that a stretch cut at 11 kHz inside a 16 kHz track is found, and so is a lossy stretch in a full-band recording. A natural roll-off must not count as an edge.
+- **`CodecConsistencyTests.swift`** covers bitrate changes in constant- and variable-bitrate packet streams, and the earlier-encode check.
+- **`AudioFindingsTests.swift`** covers the findings' wording and scores, and a hand-worked timeline agreement between two audio checks, with the narrative about "the recording".
+- **`AudioContainerTests.swift`** and **`AudioConfigTests.swift`** cover format sniffing (M4A versus MP4 included), the `audio` section, `ffprobe` audio metadata, and decoding float PCM safely.
+
+With FFmpeg installed, four more test files run:
+- **`AudioVideoEndToEndTests.swift`** encodes a video whose soundtrack has another recording cut in at 1.4 s, with a keyframe forced at the same moment. The cut and the noisier stretch must be flagged on the video's timeline, next to and agreeing with the encoding-structure finding.
+- **`AudioFileEndToEndTests.swift`** runs the same take as a WAV file. It also covers an MP3 track with a stretch encoded at 32 kbit/s and the whole file then re-encoded at 128 (when the FFmpeg build includes LAME), a 192 kbit/s AAC file made from a 16 kbit/s one, corrupt and missing files, and the audio commands, including an audio-only Matroska file falling back from video to audio analysis.
 
 The WebAssembly build has its own smoke test, `node web/smoke-test.mjs`, run after `scripts/wasm/build.sh` (see [Web Demo](#web-demo)). It also checks that reports carry the calibrated confidence and the narrative, and that combining per-analyzer runs gives the same ones as a full run. It isn't part of `swift test` or CI, since it needs the Swift SDK for WebAssembly.
 
