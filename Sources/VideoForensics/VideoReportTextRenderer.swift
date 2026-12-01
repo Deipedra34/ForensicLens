@@ -3,8 +3,8 @@ import ForensicLens
 
 /// Renders a `VideoReport` as plain text (also valid Markdown), in the same
 /// layout as a photo's report: what was analyzed, the scores, the
-/// plain-language explanation, then the timeline, the sampled frames, and
-/// the technical details.
+/// plain-language explanation, then the timeline, the sampled frames, the
+/// encoding structure, the audio track, and the technical details.
 public enum VideoReportTextRenderer {
     public static func render(_ video: VideoReport) -> String {
         ReportTextRenderer.render(
@@ -12,8 +12,17 @@ public enum VideoReportTextRenderer {
             subject: .video,
             title: "ForensicLens Video Report",
             context: context(video),
-            sections: [timeline(video.timeline), frames(video.timeline), encoding(video.encoding)]
+            sections: [timeline(video.timeline), frames(video.timeline), encoding(video.encoding), audioTrack(video.audio, skipped: video.audioSkipped)]
         )
+    }
+
+    /// The audio track: what it is and what its checks measured.
+    static func audioTrack(_ audio: AudioTrackAnalysis?, skipped: String?) -> [String] {
+        if let skipped {
+            return ["Audio track: skipped, it could not be decoded (\(skipped))."]
+        }
+        guard let audio else { return [] }
+        return ["Audio track: \(AudioReportTextRenderer.streamDescription(audio.metadata))."] + AudioReportTextRenderer.measurements(audio)
     }
 
     /// What was analyzed and how.
@@ -46,10 +55,10 @@ public enum VideoReportTextRenderer {
     }
 
     /// The flagged stretches, in order.
-    static func timeline(_ timeline: VideoTimeline) -> [String] {
+    static func timeline(_ timeline: VideoTimeline, noun: String = "video") -> [String] {
         var lines = ["Timeline", "--------"]
         guard !timeline.segments.isEmpty else {
-            return lines + ["No check flagged any part of the video (\(TimeRangeDescriber.timestamp(timeline.duration)) long)."]
+            return lines + ["No check flagged any part of the \(noun) (\(TimeRangeDescriber.timestamp(timeline.duration)) long)."]
         }
         for segment in timeline.segments {
             lines.append("\(capitalized(TimeRangeDescriber.describe(segment.timeRange))): \(segment.analyzerIDs.joined(separator: ", ")) (peak \(Int(segment.peakScore.rounded()))/100)")
