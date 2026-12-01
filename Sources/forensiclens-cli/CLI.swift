@@ -4,6 +4,7 @@ import ForensicLens
 import HTMLReporting
 import ImageDecoding
 import VideoForensics
+import AudioForensics
 
 /// Command-line front end for the ForensicLens library.
 ///
@@ -70,6 +71,8 @@ enum CLI {
                 only = [command]
             case GOPFinding.analyzerID, CrossFramePRNUFinding.analyzerID:
                 only = [command]
+            case AudioFindings.spliceID, AudioFindings.codecID, AudioFindings.noiseID:
+                only = [command]
             default:
                 eprint("Error: unknown command \"\(command)\".")
                 printUsage()
@@ -80,13 +83,23 @@ enum CLI {
             // or for an unreadable header from its extension) goes to video
             // analysis; everything else is read as an image, as always.
             if VideoContainer.detect(fileAt: imagePath) != nil {
-                return runVideo(path: imagePath, only: only, config: try applyingVideoOptions(parsed, to: config), json: jsonOutput, htmlReportPath: htmlReportPath)
+                let mediaConfig = try applyingAudioOptions(parsed, to: applyingVideoOptions(parsed, to: config))
+                return runVideo(path: imagePath, only: only, config: mediaConfig, json: jsonOutput, htmlReportPath: htmlReportPath)
+            }
+            if AudioContainer.detect(fileAt: imagePath) != nil {
+                let mediaConfig = try applyingAudioOptions(parsed, to: applyingVideoOptions(parsed, to: config))
+                return runAudio(path: imagePath, only: only, config: mediaConfig, json: jsonOutput, htmlReportPath: htmlReportPath)
             }
             if let only, only.isSubset(of: videoOnlyCommands) {
                 eprint("Error: \(command) analyzes video files, and \"\(imagePath)\" isn't one (or isn't a container ForensicLens recognizes).")
                 return 1
             }
-            if let option = videoOptions.keys.sorted().first(where: { parsed.options[$0] != nil || parsed.flags.contains($0) }) {
+            if let only, only.isSubset(of: audioOnlyCommands) {
+                eprint("Error: \(command) analyzes audio, and \"\(imagePath)\" is neither an audio file nor a video ForensicLens recognizes.")
+                return 1
+            }
+            let mediaOptions = Array(videoOptions.keys) + Array(audioOptions.keys)
+            if let option = mediaOptions.sorted().first(where: { parsed.options[$0] != nil || parsed.flags.contains($0) }) {
                 throw CLIError.videoOptionForImage(option)
             }
 
@@ -132,7 +145,66 @@ enum CLI {
             let prnuReference = try loadPRNUReference(for: config, running: only)
             let analyzer = try VideoAnalyzer.make(config: config, prnuReference: prnuReference)
             let report = try analyzer.analyze(path: path, only: only)
+            if let skipped = report.audioSkipped {
+                // stderr, so `--json` output on stdout stays pipeable.
+                eprint("Warning: the audio track was skipped: \(skipped)")
+            }
             print(json ? try jsonString(for: report) : VideoReportTextRenderer.render(report))
+            return 0
+        } catch VideoForensicsError.noVideoStream {
+            // An audio-only file in a video container (an M4A without its
+            // own brand, Matroska or WebM audio): analyze its audio instead.
+            return runAudio(path: path, only: only, config: config, json: json, htmlReportPath: nil)
+        } catch {
+            eprint("Error: \(error)")
+            return 1
+        }
+    }
+
+    // MARK: - Audio
+
+    /// Commands that only make sense for audio.
+    static let audioOnlyCommands: Set<String> = Set(AudioFindings.allIDs)
+
+    /// Command-line options for audio, and the `audio:` config keys they
+    /// override for one run.
+    static let audioOptions: [String: String] = [
+        "--max-audio-duration": "maximumDuration",
+    ]
+
+    /// Applies the audio options on top of the loaded config's `audio:`
+    /// section; values are validated with the rest of it (`AudioConfig.parse`).
+    /// Not `private`, so `ForensicLensTests` can exercise it directly.
+    static func applyingAudioOptions(_ parsed: ParsedArguments, to config: ForensicLensConfig) throws -> ForensicLensConfig {
+        var updated = config
+        var settings = config.moduleSettings["audio"] ?? [:]
+        for (option, key) in audioOptions.sorted(by: { $0.key < $1.key }) {
+            if parsed.flags.contains(option) { throw CLIError.missingOptionValue(option) }
+            guard let value = parsed.options[option] else { continue }
+            settings[key] = value
+        }
+        updated.moduleSettings["audio"] = settings.isEmpty ? nil : settings
+        return updated
+    }
+
+    /// Handles `report`, `audiosplice`, `audiocodec`, or `audionoise` on an
+    /// audio file: decodes its audio, runs the checks (see `AudioAnalyzer`),
+    /// and prints the audio report as text or JSON. An image or video check
+    /// asked for on an audio file has nothing to run on, which is an error.
+    private static func runAudio(path: String, only: Set<String>?, config: ForensicLensConfig, json: Bool, htmlReportPath: String?) -> Int32 {
+        guard htmlReportPath == nil else {
+            eprint("Error: --html-report is available for images only; use --json for an audio file's complete report.")
+            return 1
+        }
+        let audioChecks = only.map { $0.intersection(audioOnlyCommands) }
+        if let audioChecks, audioChecks.isEmpty {
+            eprint("Error: that check doesn't apply to audio; use report, audiosplice, audiocodec, or audionoise.")
+            return 1
+        }
+        do {
+            let analyzer = try AudioAnalyzer.make(config: config)
+            let report = try analyzer.analyze(path: path, only: audioChecks)
+            print(json ? try jsonString(for: report) : AudioReportTextRenderer.render(report))
             return 0
         } catch {
             eprint("Error: \(error)")
@@ -585,6 +657,11 @@ enum CLI {
                                frame is decoded.
           prnutemporal        Video only: check that the camera sensor's noise
                                stays consistent across the sampled frames.
+          audiosplice         Audio (or a video's audio track): look for breaks
+                               in the waveform where recordings were cut together.
+          audiocodec          Audio: look for stretches encoded at another
+                               bandwidth or bitrate, and earlier encodes.
+          audionoise          Audio: check that the background noise stays the same.
           batch               Scan directories and/or image files and print one summary report.
           formats             List the image formats this build handles, and whether the
                                libheif/libwebp libraries for HEIF/HEIC and WebP were found.
@@ -631,6 +708,19 @@ enum CLI {
           and prnutemporal; an image check's command (clone, prnu, ...) runs just
           that check on the frames. --json gives the complete report, with every
           sampled frame's findings; --html-report is for images only.
+
+        AUDIO FILES:
+          Audio files (WAV, AIFF, MP3, AAC, M4A, FLAC, Ogg/Opus) are recognized
+          automatically and, like video, need ffmpeg and ffprobe (see README.md,
+          "Audio Forensics"). report runs every audio check; a video's audio
+          track is analyzed along with its frames.
+
+        OPTIONS (audio):
+          --max-audio-duration <seconds>
+                           Analyze only the first <seconds> of the track
+                            (default 600; 0 for all of it). Overrides
+                            audio.maximumDuration.
+          --ffmpeg <path>  As for video.
 
         OPTIONS (video):
           --sample-every <seconds>
@@ -710,6 +800,9 @@ enum CLI {
           forensiclens-cli report clip.mov --sample-every 0.5 --max-frames 40
           forensiclens-cli gop clip.mp4 --json
           forensiclens-cli prnutemporal interview.mkv --sample-every-frames 15
+          forensiclens-cli report interview.wav
+          forensiclens-cli audiosplice voicemail.m4a --json
+          forensiclens-cli report podcast.mp3 --max-audio-duration 0
         """)
     }
 }
@@ -750,7 +843,7 @@ enum CLIError: Error, CustomStringConvertible {
         case .invalidNarrative(let value):
             return "--narrative must be brief, full, or off, got \"\(value)\"."
         case .videoOptionForImage(let option):
-            return "\(option) applies to video files only."
+            return "\(option) applies to video and audio files only."
         }
     }
 }
