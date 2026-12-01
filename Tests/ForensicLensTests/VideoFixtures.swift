@@ -66,6 +66,58 @@ enum VideoFixtures {
         }
     }
 
+    /// Encodes `frames` at `fps` with a mono audio track of `audio` samples
+    /// at `sampleRate`, using the video and audio codec arguments given
+    /// (e.g. `mpeg4(...)` and `["-c:a", "pcm_s16le"]` into Matroska).
+    static func encode(_ frames: [PixelBuffer], fps: Int, audio: [Float], sampleRate: Int, to output: URL, videoCodec: [String], audioCodec: [String], tools: FFmpegTools) throws {
+        guard let first = frames.first else { throw VideoForensicsError.unsupportedVideo("no frames to encode") }
+        let rawVideo = output.deletingPathExtension().appendingPathExtension("video.raw")
+        let rawAudio = output.deletingPathExtension().appendingPathExtension("audio.raw")
+        var bytes = Data()
+        for frame in frames { bytes.append(contentsOf: frame.pixels) }
+        try bytes.write(to: rawVideo)
+        try floatData(audio).write(to: rawAudio)
+        defer {
+            try? FileManager.default.removeItem(at: rawVideo)
+            try? FileManager.default.removeItem(at: rawAudio)
+        }
+        let pixelFormat = first.channels == 1 ? "gray" : "rgb24"
+        let arguments = ["-v", "error", "-nostdin", "-y",
+                         "-f", "rawvideo", "-pix_fmt", pixelFormat, "-s", "\(first.width)x\(first.height)", "-r", String(fps), "-i", rawVideo.path,
+                         "-f", "f32le", "-ar", String(sampleRate), "-ac", "1", "-i", rawAudio.path,
+                         "-map", "0:v", "-map", "1:a"] + videoCodec + audioCodec + [output.path]
+        let result = try FFmpegTools.run(tools.ffmpeg, arguments: arguments)
+        guard result.status == 0 else { throw VideoForensicsError.decodeFailed("encoding the fixture failed: \(result.stderr)") }
+    }
+
+    /// Encodes mono `samples` at `sampleRate` into `output` with the codec
+    /// arguments given (e.g. `["-c:a", "aac", "-b:a", "128k"]`).
+    static func encodeAudio(_ samples: [Float], sampleRate: Int, to output: URL, codec: [String], tools: FFmpegTools) throws {
+        let raw = output.deletingPathExtension().appendingPathExtension("raw")
+        try floatData(samples).write(to: raw)
+        defer { try? FileManager.default.removeItem(at: raw) }
+        let arguments = ["-v", "error", "-nostdin", "-y", "-f", "f32le", "-ar", String(sampleRate), "-ac", "1", "-i", raw.path] + codec + [output.path]
+        let result = try FFmpegTools.run(tools.ffmpeg, arguments: arguments)
+        guard result.status == 0 else { throw VideoForensicsError.decodeFailed("encoding the audio fixture failed: \(result.stderr)") }
+    }
+
+    /// The audio of `file`, decoded back to mono samples at `sampleRate`.
+    static func decodeAudio(_ file: URL, sampleRate: Int, tools: FFmpegTools) throws -> [Float] {
+        let result = try FFmpegTools.run(tools.ffmpeg, arguments: ["-v", "error", "-nostdin", "-i", file.path, "-vn", "-ac", "1", "-ar", String(sampleRate),
+                                                                   "-f", "f32le", "pipe:1"])
+        guard result.status == 0 else { throw VideoForensicsError.decodeFailed("decoding the audio fixture failed: \(result.stderr)") }
+        return AudioExtractor.samples(fromFloat32LittleEndian: result.stdout)
+    }
+
+    /// Little-endian 32-bit float PCM.
+    static func floatData(_ samples: [Float]) -> Data {
+        var data = Data(capacity: samples.count * 4)
+        for sample in samples {
+            withUnsafeBytes(of: sample.bitPattern.littleEndian) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
     /// A slowly panning gradient with a little noise: content an encoder
     /// predicts well from frame to frame, so it never decides on its own to
     /// insert a keyframe.

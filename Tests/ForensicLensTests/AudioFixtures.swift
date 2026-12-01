@@ -95,6 +95,39 @@ enum AudioFixtures {
         return output.map { Float($0) }
     }
 
+    /// A speech-like take with a planted edit: a 440 Hz "voice" sounding for
+    /// 300 ms of every 500 over faint room noise (recording A), except that
+    /// from `cut` to `rejoin` seconds a stretch of recording B -- a louder
+    /// 660 Hz voice over noise 14 dB louder -- is cut in. The cut lands in
+    /// the middle of one of B's sounds, so the waveform steps there; the
+    /// return to A falls in a pause and leaves no step. Every other start
+    /// and stop is shaped by 5 ms ramps, as real sounds are.
+    static func splicedTake(duration: Double = 4, cut: Double = 1.4, rejoin: Double = 2.6) -> [Float] {
+        let count = Int(duration * Double(sampleRate))
+        let noiseA = noise(sigma: 0.002, count: count, seed: 41)
+        let noiseB = noise(sigma: 0.01, count: count, seed: 42)
+        let ramp = 0.005
+        func gate(_ time: Double, on start: Double, off end: Double, rampIn: Bool) -> Double {
+            guard time >= start, time < end else { return 0 }
+            let rise = rampIn ? min(1, (time - start) / ramp) : 1
+            let fall = min(1, (end - time) / ramp)
+            return min(rise, fall)
+        }
+        return (0..<count).map { index in
+            let time = Double(index) / Double(sampleRate)
+            if time >= cut, time < rejoin {
+                // Recording B: cut in mid-sound at `cut`, then a pause and a second sound.
+                let first = gate(time, on: cut, off: cut + 0.3, rampIn: false)
+                let second = gate(time, on: cut + 0.5, off: cut + 0.8, rampIn: true)
+                let voice = 0.45 * sin(2 * Double.pi * 660 * (time - cut) + Double.pi / 2) * max(first, second)
+                return Float(voice) + noiseB[index]
+            }
+            let phase = time.truncatingRemainder(dividingBy: 0.5)
+            let envelope = gate(phase, on: 0, off: 0.3, rampIn: true)
+            return Float(0.15 * sin(2 * Double.pi * 440 * time) * envelope) + noiseA[index]
+        }
+    }
+
     static func signal(_ samples: [Float], sampleRate: Int = sampleRate) -> AudioSignal {
         AudioSignal(samples: samples, sampleRate: sampleRate)
     }
