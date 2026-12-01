@@ -46,9 +46,14 @@ public struct VideoReport: Sendable, Equatable, Codable {
     /// The video-level findings, suspicion score, calibrated confidence,
     /// and narrative.
     public let report: ForensicReport
+    /// The audio track's analysis, if the video has an audio track and the
+    /// audio checks ran; its findings are among `report`'s.
+    public let audio: AudioTrackAnalysis?
+    /// Why the audio track was skipped, if decoding it failed.
+    public let audioSkipped: String?
 
     public init(file: String, container: VideoContainer?, metadata: VideoMetadata, encoding: GOPSummary?, sampling: Sampling, decoder: String?,
-                timeline: VideoTimeline, frames: [FrameAnalysis], report: ForensicReport) {
+                timeline: VideoTimeline, frames: [FrameAnalysis], report: ForensicReport, audio: AudioTrackAnalysis? = nil, audioSkipped: String? = nil) {
         self.file = file
         self.container = container
         self.metadata = metadata
@@ -58,5 +63,7 @@ public struct VideoReport: Sendable, Equatable, Codable {
         self.timeline = timeline
         self.frames = frames
         self.report = report
+        self.audio = audio
+        self.audioSkipped = audioSkipped
     }
 }

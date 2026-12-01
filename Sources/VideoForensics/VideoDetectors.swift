@@ -1,4 +1,5 @@
 import ForensicLens
+import AudioForensics
 
 /// Calibration profiles and narrative wording for the checks only video
 /// analysis runs, added on top of the built-in image detectors' so the
@@ -32,6 +33,6 @@ public enum VideoDetectors {
         ),
     ]
 
-    /// The built-in catalog plus the video checks.
-    public static let catalog = DetectorCatalog.builtIn.adding(profiles: profiles, wordings: wordings)
+    /// The built-in catalog plus the video checks and the audio track's checks.
+    public static let catalog = DetectorCatalog.builtIn.adding(profiles: profiles + AudioDetectors.profiles, wordings: wordings + AudioDetectors.wordings)
 }
