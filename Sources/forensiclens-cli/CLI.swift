@@ -664,7 +664,8 @@ enum CLI {
           audionoise          Audio: check that the background noise stays the same.
           batch               Scan directories and/or image files and print one summary report.
           formats             List the image formats this build handles, and whether the
-                               libheif/libwebp libraries for HEIF/HEIC and WebP were found.
+                               libheif/libwebp libraries for HEIF/HEIC and WebP were found;
+                               then the video and audio formats, and whether ffmpeg was found.
           help                Show this message.
 
         OPTIONS (report / ela / metadata / clone / doublecompression / prnu / cfa / jpegghost / thumbnail / aigenerated / noiselevel):
