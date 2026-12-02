@@ -383,7 +383,8 @@ video:
 
   # The ffmpeg executable, or the directory holding ffmpeg and ffprobe. Empty
   # searches FORENSICLENS_FFMPEG_PATH, PATH, /opt/homebrew/bin,
-  # /usr/local/bin, and /usr/bin.
+  # /usr/local/bin, and /usr/bin. `forensiclens-cli formats` shows whether
+  # that search finds them.
   ffmpegPath:
 
 audio:
