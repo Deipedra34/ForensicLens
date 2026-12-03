@@ -1383,6 +1383,8 @@ ForensicLens identifies a file's format from its contents (magic numbers and con
 | HEIF / HEIC | `.heic`, `.heif`, `.hif` | libheif, loaded at run time | `Exif` item | Every analyzer except the JPEG-specific ones |
 | WebP (lossy and lossless) | `.webp` | libwebp, loaded at run time | `EXIF` chunk | Every analyzer except the JPEG-specific ones |
 
+Video and audio files are recognized the same way, from their contents first, and go to video or audio analysis instead: MP4, MOV, MKV, WebM, AVI, MPEG-TS, MPEG-PS, and FLV videos; WAV, AIFF, MP3, AAC, M4A, FLAC, and Ogg audio. See [Video Forensics](#video-forensics) and [Audio Forensics](#audio-forensics). `forensiclens-cli formats` lists all of them and whether the libraries and tools each needs were found.
+
 PNG, TIFF, AVIF, and other formats aren't supported: they fail with an "unrecognized image format" error, and `batch` skips them with that reason. HEIF/HEIC and WebP decode to the same 8-bit RGB `PixelBuffer` every other format produces, so the analyzers don't know or care where the pixels came from. A HEIC is decoded as it's meant to be displayed (rotation and mirroring applied), images with more than 8 bits per channel are reduced to 8, and alpha is dropped. Only the primary image of a HEIF file is analyzed. Animated WebP is rejected with a clear error.
 
 ### Format-agnostic and JPEG-specific detectors
