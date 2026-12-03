@@ -12,6 +12,19 @@ final class VideoCLITests: XCTestCase {
         CLI.ParsedArguments(positionals: ["clip.mp4"], flags: flags, options: options)
     }
 
+    func testTheFormatsCommandListsVideoAndAudioAndFFmpeg() {
+        let report = FormatsCommand.report()
+        for expected in ["Video and audio formats", "MP4", ".mp4 .m4v", "Matroska", ".mkv", "WAV", ".wav", "MP3", ".mp3", "M4A", ".m4a", "FLAC", "Ogg"] {
+            XCTAssertTrue(report.contains(expected), "missing \"\(expected)\" in:\n\(report)")
+        }
+        let ffmpegLine = report.split(separator: "\n").first { $0.hasPrefix("FFmpeg") }.map(String.init) ?? ""
+        if VideoFixtures.ffmpegRequired {
+            XCTAssertTrue(ffmpegLine.contains("found: ffmpeg version"), ffmpegLine)
+        } else {
+            XCTAssertTrue(ffmpegLine.contains("found: ") || ffmpegLine.contains("NOT AVAILABLE"), ffmpegLine)
+        }
+    }
+
     func testVideoOptionsOverrideTheConfigSection() throws {
         let fromFile = try ConfigLoader.parse("video:\n  sampleEveryFrames: 30\n  maximumFrames: 20\n")
         let config = try CLI.applyingVideoOptions(parsed(["--sample-every": "0.5", "--max-frame-size": "720", "--ffmpeg": "/opt/ffmpeg/bin"]), to: fromFile)

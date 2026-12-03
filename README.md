@@ -206,7 +206,7 @@ swift build -c release
 .build/release/forensiclens-cli report path/to/image.bmp
 ```
 
-**HEIF/HEIC and WebP support** needs libheif and libwebp at run time (not to build). On macOS, `brew install libheif webp`; on Ubuntu 24.04 or newer, `sudo apt install libheif1 libheif-plugin-libde265 libwebp7`. `forensiclens-cli formats` confirms they were found. Other platforms and details: [Supported Formats](#supported-formats).
+**HEIF/HEIC and WebP support** needs libheif and libwebp at run time (not to build). On macOS, `brew install libheif webp`; on Ubuntu 24.04 or newer, `sudo apt install libheif1 libheif-plugin-libde265 libwebp7`. `forensiclens-cli formats` confirms they were found, and also lists the video and audio formats and whether FFmpeg was found for them. Other platforms and details: [Supported Formats](#supported-formats).
 
 ## CLI usage
 
