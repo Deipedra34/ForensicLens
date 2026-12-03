@@ -29,6 +29,16 @@ final class AudioReportRenderingTests: XCTestCase {
                        "no codec check, nothing measured")
     }
 
+    func testAVideoReportShowsItsAudioTrackOrWhyItWasSkipped() {
+        XCTAssertEqual(VideoReportTextRenderer.audioTrack(analysis(), skipped: nil).first,
+                       "Audio track: mp3, 44100 Hz, 2 channels, 128 kbit/s, 1:01.5.")
+        XCTAssertEqual(VideoReportTextRenderer.audioTrack(nil, skipped: "Could not decode the video's frames: corrupt"),
+                       ["Audio track: skipped, it could not be decoded (Could not decode the video's frames: corrupt)."])
+        XCTAssertEqual(VideoReportTextRenderer.audioTrack(nil, skipped: nil), [], "a silent video has no audio section")
+        XCTAssertEqual(VideoReportTextRenderer.timeline(VideoTimeline(duration: 61.5, segments: [], samples: []), noun: "recording"),
+                       ["Timeline", "--------", "No check flagged any part of the recording (1:01.5 long)."])
+    }
+
     func testATruncatedTrackSaysSo() {
         XCTAssertEqual(AudioReportTextRenderer.decoding(analysis(truncated: true)),
                        ["Analyzed 1:01.5 at 44100 Hz, mixed to mono (only the start of the track: see audio.maximumDuration)"])
