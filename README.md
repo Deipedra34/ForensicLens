@@ -650,7 +650,7 @@ sudo apt install ffmpeg        # Ubuntu / Debian
 sudo dnf install ffmpeg        # Fedora (from RPM Fusion)
 ```
 
-Nothing has to be rebuilt afterwards. The tools are looked up each time a video is analyzed, in this order:
+Nothing has to be rebuilt afterwards; `forensiclens-cli formats` confirms the tools were found. They are looked up each time a video is analyzed, in this order:
 
 1. An explicit path: `--ffmpeg <path>`, `video.ffmpegPath` in the config, or the `FORENSICLENS_FFMPEG_PATH` environment variable. Each can name the `ffmpeg` executable itself or the directory that holds it, and `ffprobe` is taken from the same place. `FORENSICLENS_FFPROBE_PATH` points at `ffprobe` separately, if it lives elsewhere. An explicit path that doesn't hold the tool is an error, so another copy is never used silently.
 2. The directories on `PATH`.
