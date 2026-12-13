@@ -55,6 +55,11 @@ public struct ReportSigner {
         report + ".custody.sig"
     }
 
+    /// Where a trusted timestamp token over that signature goes.
+    public static func timestampPath(forReport report: String) -> String {
+        report + ".custody.tsr"
+    }
+
     /// The custody record for an analysis of `input` that produced `reports`
     /// (the first being the main report, which the record sits next to).
     public func record(input: String, reports: [ReportFile], analysis: CustodyRecord.Analysis) throws -> CustodyRecord {
@@ -81,25 +86,43 @@ public struct ReportSigner {
     /// Hashes, records, signs, and writes `<main report>.custody.json` and
     /// `<main report>.custody.sig`, replacing any from an earlier run.
     ///
-    /// - Throws: A `SigningError` if a file can't be read or written; nothing
-    ///   is left half-signed (the signature is written last).
-    public func sign(input: String, reports: [ReportFile], analysis: CustodyRecord.Analysis) throws -> SignedRecord {
+    /// - Parameter timestampAuthority: If given, the signature is also sent
+    ///   (as its SHA-256 only) to this RFC 3161 authority, and its token is
+    ///   written to `<main report>.custody.tsr`.
+    /// - Throws: A `SigningError` if a file can't be read or written, or the
+    ///   timestamp authority fails; nothing is left half-signed (the
+    ///   signature is written last, after any timestamp has arrived).
+    public func sign(input: String, reports: [ReportFile], analysis: CustodyRecord.Analysis, timestampAuthority: TimestampClient? = nil) throws -> SignedRecord {
         let record = try self.record(input: input, reports: reports, analysis: analysis)
         guard let main = reports.first else {
             throw SigningError.fileUnreadable(path: input, reason: "there is no report to sign")
         }
         let recordPath = Self.recordPath(forReport: main.path)
         let signaturePath = Self.signaturePath(forReport: main.path)
+        let timestampPath = Self.timestampPath(forReport: main.path)
         let bytes = try record.encoded()
-        let signature = CustodySignature(
+        let signatureBytes = try key.signature(for: bytes)
+        var signature = CustodySignature(
             publicKeyFingerprint: key.publicKey.fingerprint,
             recordFile: URL(fileURLWithPath: recordPath).lastPathComponent,
             recordSHA256: FileDigest.sha256(of: bytes),
-            signature: try key.signature(for: bytes)
+            signature: signatureBytes
         )
-        // A stale signature must never sit next to a new record.
+        var token: [UInt8]?
+        if let authority = timestampAuthority {
+            let imprint = FileDigest.sha256Bytes(of: signatureBytes)
+            token = try authority.timestamp(TimestampRequest.random(imprint: imprint)).token
+            signature.timestamp = CustodySignature.Timestamp(authority: authority.authority.absoluteString,
+                                                             tokenFile: URL(fileURLWithPath: timestampPath).lastPathComponent,
+                                                             imprint: FileDigest.hex(imprint))
+        }
+        // A stale signature or timestamp must never sit next to a new record.
         try? FileManager.default.removeItem(atPath: signaturePath)
+        try? FileManager.default.removeItem(atPath: timestampPath)
         try Self.write(bytes, to: recordPath)
+        if let token {
+            try Self.write(Data(token), to: timestampPath)
+        }
         try Self.write(try signature.encoded(), to: signaturePath)
         return SignedRecord(record: record, recordPath: recordPath, signature: signature, signaturePath: signaturePath)
     }

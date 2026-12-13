@@ -20,6 +20,9 @@ public struct VerificationReport: Equatable {
         case reportMissing
         /// The input file given doesn't match the one that was analyzed.
         case inputMismatch
+        /// The signature file names a trusted timestamp token that is
+        /// missing, unreadable, or for a different signature.
+        case timestampInvalid
     }
 
     /// One thing checked, and how it went.
@@ -47,8 +50,10 @@ public struct VerificationReport: Equatable {
 /// 4. every report in the record still has its signed hash (`reportModified`,
 ///    `reportMissing`), and, if given, so does the analyzed file (`inputMismatch`).
 ///
-/// A trusted timestamp, if the signature file has one, is reported on but
-/// doesn't change the verdict; see `TimestampToken`.
+/// 5. if the signature file names a trusted timestamp, its token is there and
+///    covers this signature (`timestampInvalid`). The token's time is
+///    reported; the authority's own signature on it is not checked here (see
+///    `TimestampToken`).
 public enum ReportVerifier {
     /// Verifies `report` with `publicKey`. The record and signature are
     /// looked for at `<report>.custody.json` and `<report>.custody.sig`
@@ -118,7 +123,32 @@ public enum ReportVerifier {
             }
         }
 
+        if let timestamp = signature.timestamp {
+            let check = timestampCheck(timestamp, signature: signatureBytes, directory: directory)
+            checks.append(check)
+            if !check.passed, status == .valid { status = .timestampInvalid }
+        }
+
         return VerificationReport(status: status, checks: checks, record: record)
+    }
+
+    /// Whether the token named in the signature file covers this signature.
+    static func timestampCheck(_ timestamp: CustodySignature.Timestamp, signature: Data, directory: String) -> VerificationReport.Check {
+        let path = URL(fileURLWithPath: directory).appendingPathComponent(timestamp.tokenFile).path
+        guard let data = FileManager.default.contents(atPath: path) else {
+            return .init(passed: false, description: "the trusted timestamp token \(timestamp.tokenFile) is missing")
+        }
+        let token: TimestampToken
+        do {
+            token = try TimestampToken(der: [UInt8](data))
+        } catch {
+            return .init(passed: false, description: "the trusted timestamp token \(timestamp.tokenFile) can't be read (\(error))")
+        }
+        let expected = FileDigest.sha256Bytes(of: signature)
+        guard token.imprint == expected, timestamp.imprint == FileDigest.hex(expected) else {
+            return .init(passed: false, description: "the trusted timestamp token \(timestamp.tokenFile) is for a different signature")
+        }
+        return .init(passed: true, description: "trusted timestamp from \(timestamp.authority): \(token.isoTime) (the token covers this signature; check the authority's own signature on it with openssl ts -verify)")
     }
 
     static func readSignature(_ path: String) throws -> CustodySignature {

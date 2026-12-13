@@ -15,6 +15,11 @@ public enum FileDigest {
         hex(SHA256.hash(data: data))
     }
 
+    /// The SHA-256 of `data`, as its 32 raw bytes.
+    public static func sha256Bytes(of data: Data) -> [UInt8] {
+        Array(SHA256.hash(data: data))
+    }
+
     /// The SHA-256 of the file at `path`, and its size in bytes.
     ///
     /// - Throws: `SigningError.fileUnreadable` if the file doesn't exist or
