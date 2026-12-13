@@ -884,6 +884,78 @@ FFmpeg is found the same way as for video, including `--ffmpeg` and `video.ffmpe
 - **One track, mixed to mono, from the start.** Only the first audio stream is analyzed, mixed to mono. By default only its first ten minutes are analyzed (`audio.maximumDuration`). An edit affecting one channel only is diluted by the mixdown.
 - **Timing in a video is approximate.** Audio times are measured from the first decoded sample and video times from the first frame. In most files both start together, but a container that offsets them shifts the audio findings on the timeline by that offset.
 
+## Chain of Custody & Report Signing
+
+When a report may be relied on later, it matters whether it was changed after the fact. Legal review, journalism, and internal investigations are examples. ForensicLens can sign a report when it writes it. Signing hashes the analyzed file and the report. It records those hashes together with the ForensicLens version, the time, the detectors that ran, and the configuration they ran with. It then signs that record with a key you control. Anyone with your public key can check later that the report is exactly what was produced, from that exact file.
+
+Signing is opt-in. Without `--sign-with`, nothing changes. The report itself is never altered: the record and signature are separate files next to it.
+
+### 1. Create a keypair (once)
+
+```sh
+forensiclens-cli generate-keypair ~/.forensiclens/custody
+```
+
+This writes two files:
+- `custody.key`, the **private** key, which signs. It's created readable by you only, and an existing key is never overwritten.
+- `custody.pub`, the **public** key, which verifies. Give it to whoever needs to check your reports.
+
+The command also prints the public key's fingerprint (`SHA256:...`), which you can publish or read out to confirm someone has the right public key. The keys are Ed25519, stored as base64 between `BEGIN`/`END` lines.
+
+Keeping the private key safe:
+- Anyone who has the private key can sign reports as you.
+- Keep it off shared drives, out of synced folders, out of email and chat, and out of version control (add `*.key` to `.gitignore`).
+- Keep an offline backup. A lost key can't sign again, though reports it already signed still verify with the public key.
+- If it may have leaked, stop using it, generate a new pair, and tell everyone who trusts the old public key that reports signed after the leak can't be relied on.
+
+### 2. Sign a report
+
+Add `--output` (a signed report has to be a file) and `--sign-with` to any image, video, or audio command:
+
+```sh
+forensiclens-cli report photo.jpg --output photo-report.txt --sign-with ~/.forensiclens/custody.key
+forensiclens-cli report photo.jpg --json --output photo-report.json --html-report photo-report.html --sign-with ~/.forensiclens/custody.key
+forensiclens-cli report interview.mp4 --output interview-report.txt --sign-with ~/.forensiclens/custody.key
+forensiclens-cli audiosplice call.wav --output call-report.txt --sign-with ~/.forensiclens/custody.key
+```
+
+Next to the report, this writes:
+
+- **`photo-report.txt.custody.json`**, the chain-of-custody record, in readable JSON. It holds:
+  - the format version;
+  - the tool and its version;
+  - `createdAt` (UTC) and where that time came from;
+  - the analyzed file's name, size, and SHA-256;
+  - each report's name, role, format, size, and SHA-256 (the main report, plus the HTML report if one was written);
+  - the kind of analysis, the command, the detectors whose findings are in the report, and the full configuration they ran with;
+  - the signing key's fingerprint.
+
+  Files are named without their directories, so the record doesn't reveal local paths.
+- **`photo-report.txt.custody.sig`**, the detached Ed25519 signature over the record file's exact bytes. It also names the key that made it and the record's SHA-256.
+
+The key is read before the analysis starts. A missing, malformed, or wrong-kind key, such as a public key given to `--sign-with`, stops the command with an error that says which, and nothing gets written. ForensicLens never produces an unsigned or wrongly signed report in place of a signed one. Signing works with every report format, including the calibrated confidence and narrative, since it signs the report file as written. `batch` doesn't sign yet.
+
+### 3. Verify a report
+
+```sh
+forensiclens-cli verify-report photo-report.txt --public-key custody.pub --input photo.jpg
+```
+
+`--input` is optional. With it, verification also confirms that the file you have is the one that was analyzed. The record and signature are found next to the report; `--record` and `--signature` point elsewhere. Verification checks, in order:
+
+| Verdict | Meaning |
+|---|---|
+| `PASSED` | Signed with this key; the record, every report, and (with `--input`) the analyzed file are exactly as signed. |
+| `FAILED (wrong key)` | The signature names a different key than the one given. Either you have the wrong public key, or the report wasn't signed by whom you think. |
+| `FAILED (custody record altered)` | The record was edited after signing. |
+| `FAILED (invalid signature)` | The signature doesn't verify over the record: the signature file was tampered with or corrupted. |
+| `FAILED (hash mismatch)` | A report was modified after signing; even an added space counts. |
+| `FAILED (report missing)` | A report named in the record (an HTML report, say) isn't where the record says. |
+| `FAILED (input mismatch)` | The `--input` file isn't the one that was analyzed. |
+| `FAILED (timestamp invalid)` | A trusted timestamp is named but missing, or covers a different signature. |
+
+Every check is listed with `[ok]` or `[FAIL]`, followed by what the signed record says: tool version, time, input, command, and detectors. The exit status is 0 when the report verifies and 3 when it doesn't. A usage error or an unreadable or malformed file exits with 1, so scripts can tell "doesn't verify" from "couldn't be checked".
+
 ## Web Demo
 
 `web/` is a static page that runs the full analysis pipeline in the browser: every analyzer the CLI runs, from ELA and EXIF/metadata through the AI-generated image check and the noise-level check. It uses the same `ForensicLensEngine` and analyzers as the CLI, compiled to WebAssembly. Pick or drag in an image to get the overall suspicion score, a "What this means" card with the calibrated confidence and the plain-language explanation (with the check-by-check walkthrough behind a disclosure), each analyzer's score, summary, and indicators, and the flagged regions drawn over the image (one toggleable color per analyzer, as in the HTML report). A "Try a sample" button loads a bundled copy-move forgery.
