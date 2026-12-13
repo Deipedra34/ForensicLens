@@ -831,6 +831,8 @@ enum CLIError: Error, CustomStringConvertible {
     case invalidNarrative(String)
     case videoOptionForImage(String)
     case signingNeedsOutput
+    case timestampNeedsSigning
+    case invalidTimestampURL(String)
 
     var description: String {
         switch self {
@@ -858,6 +860,10 @@ enum CLIError: Error, CustomStringConvertible {
             return "\(option) applies to video and audio files only."
         case .signingNeedsOutput:
             return "--sign-with needs --output <file>: a signed report has to be a file, so its hash can be recorded and checked later."
+        case .timestampNeedsSigning:
+            return "--timestamp-url timestamps a signature, so it needs --sign-with <keyfile> (and --output <file>)."
+        case .invalidTimestampURL(let value):
+            return "--timestamp-url must be an http:// or https:// URL of an RFC 3161 timestamp authority, got \"\(value)\"."
         }
     }
 }

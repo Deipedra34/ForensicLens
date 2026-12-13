@@ -11,17 +11,29 @@ struct ReportOutput {
     let path: String?
     /// The private key from `--sign-with`, or `nil` for an unsigned report.
     let signingKey: SigningPrivateKey?
+    /// The RFC 3161 timestamp authority from `--timestamp-url`, if any.
+    let timestampAuthority: TimestampClient?
 
-    /// Reads `--output` and `--sign-with`. The key is loaded here, before
-    /// any analysis runs, so a missing or malformed key stops the command
-    /// with a clear error instead of producing an unsigned report.
+    /// Reads `--output`, `--sign-with`, and `--timestamp-url`. The key is
+    /// loaded here, before any analysis runs, so a missing or malformed key
+    /// stops the command with a clear error instead of producing an
+    /// unsigned report.
     static func parse(_ parsed: CLI.ParsedArguments) throws -> ReportOutput {
         let path = try CLI.pathOption("--output", in: parsed)
+        let timestampURL = try CLI.pathOption("--timestamp-url", in: parsed)
         guard let keyPath = try CLI.pathOption("--sign-with", in: parsed) else {
-            return ReportOutput(path: path, signingKey: nil)
+            guard timestampURL == nil else { throw CLIError.timestampNeedsSigning }
+            return ReportOutput(path: path, signingKey: nil, timestampAuthority: nil)
         }
         guard path != nil else { throw CLIError.signingNeedsOutput }
-        return ReportOutput(path: path, signingKey: try KeyFiles.privateKey(at: keyPath))
+        var authority: TimestampClient?
+        if let timestampURL {
+            guard let url = URL(string: timestampURL), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme), url.host != nil else {
+                throw CLIError.invalidTimestampURL(timestampURL)
+            }
+            authority = TimestampClient(authority: url)
+        }
+        return ReportOutput(path: path, signingKey: try KeyFiles.privateKey(at: keyPath), timestampAuthority: authority)
     }
 
     /// Prints `text`, or writes it (with the same trailing newline `print`
@@ -50,8 +62,12 @@ struct ReportOutput {
             reports.append(ReportSigner.ReportFile(path: htmlReport, role: "html-report", format: "html"))
         }
         let analysis = CustodyRecord.Analysis(kind: kind, command: command, detectors: detectors, configuration: try JSONValue.encoding(configuration))
-        let signed = try ReportSigner(key: key, toolVersion: ForensicLensVersion.current).sign(input: input, reports: reports, analysis: analysis)
+        let signed = try ReportSigner(key: key, toolVersion: ForensicLensVersion.current)
+            .sign(input: input, reports: reports, analysis: analysis, timestampAuthority: timestampAuthority)
         note("Signed with \(key.publicKey.fingerprint): \(signed.recordPath) and \(signed.signaturePath)")
+        if let timestamp = signed.signature.timestamp {
+            note("Trusted timestamp from \(timestamp.authority): \(timestamp.tokenFile)")
+        }
     }
 
     private func note(_ message: String) {
