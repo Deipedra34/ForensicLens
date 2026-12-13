@@ -40,6 +40,9 @@ enum CLI {
         if command == "batch" {
             return await runBatch(parsed)
         }
+        if command == "generate-keypair" {
+            return SigningCommands.generateKeypair(parsed)
+        }
 
         guard let imagePath = parsed.positionals.first else {
             eprint("Error: missing <image-path> argument.")
