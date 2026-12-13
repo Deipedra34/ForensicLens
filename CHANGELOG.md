@@ -2,9 +2,17 @@
 
 Notable changes, newest first. Each release's tag message has the same summary.
 
-## Unreleased
+## 3.3.0
 
+Chain of custody and report signing.
+
+- `--sign-with <keyfile>` (with `--output <file>`) signs any image, video, or audio report. It writes a readable chain-of-custody record (`<report>.custody.json`) and a detached Ed25519 signature over it (`<report>.custody.sig`). The record holds the SHA-256 of the analyzed file and of every report, the ForensicLens version, the UTC time, the detectors that ran, and the full configuration. The report itself is untouched.
+- `generate-keypair` creates a signing keypair, with the private key readable by its owner only and never overwritten.
+- `verify-report` checks a report, its record, and its signature against a public key (and optionally the analyzed file). Each kind of failure gets its own verdict: wrong key, altered record, invalid signature, modified report, missing report, input mismatch. It exits with 3 when verification fails and 1 when it can't run.
+- Opt-in RFC 3161 trusted timestamps with `--timestamp-url`: only a hash is sent, and the token is stored next to the signature and checked against it. Checking the authority's own signature on the token is left to OpenSSL for now, and documented as such.
+- `--output <file>` for single-file reports.
 - `forensiclens-cli formats` also lists the video and audio formats, and whether ffmpeg and ffprobe were found.
+- Hashing and signing use swift-crypto, in a new `ReportSigning` module; the image library still has no dependencies.
 
 ## 3.2.0
 
