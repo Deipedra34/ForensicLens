@@ -19,6 +19,10 @@ let package = Package(
             name: "AudioForensics",
             targets: ["AudioForensics"]
         ),
+        .library(
+            name: "ReportSigning",
+            targets: ["ReportSigning"]
+        ),
         .executable(
             name: "forensiclens-cli",
             targets: ["forensiclens-cli"]
@@ -28,7 +32,14 @@ let package = Package(
             targets: ["forensiclens-eval"]
         )
     ],
-    dependencies: [],
+    dependencies: [
+        // swift-crypto: Apple's open-source, cross-platform Swift
+        // cryptography library (CryptoKit's API, backed by BoringSSL on
+        // Linux). Used only by `ReportSigning` for SHA-256 and Ed25519;
+        // nothing else in the package depends on it, and the image library
+        // still builds with nothing but the Swift toolchain.
+        .package(url: "https://github.com/apple/swift-crypto.git", "3.0.0"..<"5.0.0")
+    ],
     targets: [
         // MARK: - C image decoding primitives
         //
@@ -108,6 +119,21 @@ let package = Package(
             path: "Sources/AudioForensics"
         ),
 
+        // MARK: - Report signing (chain of custody)
+        //
+        // Hashes an analyzed file and the reports generated from it, records
+        // them with the tool version, time, detectors, and configuration, and
+        // signs that record with the user's Ed25519 key; verifies it later.
+        // Cryptography is never implemented here: hashing and signing come
+        // from swift-crypto, an audited library. Kept apart from report
+        // generation and the CLI so its interface stays narrow and testable,
+        // and so it doesn't depend on (or change) any analysis code.
+        .target(
+            name: "ReportSigning",
+            dependencies: [.product(name: "Crypto", package: "swift-crypto")],
+            path: "Sources/ReportSigning"
+        ),
+
         // MARK: - Video forensics (optional)
         //
         // Samples frames from a video and runs the image analyzers on them,
@@ -147,7 +173,7 @@ let package = Package(
         // MARK: - Command line interface
         .executableTarget(
             name: "forensiclens-cli",
-            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics"],
+            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "ReportSigning"],
             path: "Sources/forensiclens-cli"
         ),
 
@@ -209,7 +235,7 @@ let package = Package(
         // MARK: - Tests
         .testTarget(
             name: "ForensicLensTests",
-            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "AudioForensics", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
+            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "AudioForensics", "ReportSigning", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
             path: "Tests/ForensicLensTests"
         )
     ]
