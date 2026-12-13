@@ -643,6 +643,8 @@ enum CLI {
           forensiclens-cli <command> <video-path> [--json] [--config <path>] [video options]
           forensiclens-cli batch <directory|file>... [options]
           forensiclens-cli formats
+          forensiclens-cli generate-keypair <path-prefix>
+          forensiclens-cli verify-report <report> --public-key <file> [--input <file>]
 
         COMMANDS:
           report              Run every enabled analyzer and print a combined report.
@@ -676,6 +678,12 @@ enum CLI {
           formats             List the image formats this build handles, and whether the
                                libheif/libwebp libraries for HEIF/HEIC and WebP were found;
                                then the video and audio formats, and whether ffmpeg was found.
+          generate-keypair    Create an Ed25519 keypair for signing reports:
+                               <prefix>.key (private: keep it secret) and <prefix>.pub.
+          verify-report       Check a signed report against its custody record,
+                               signature, and the signer's public key. Exits 0 if it
+                               verifies, 3 if it doesn't (wrong key, altered record,
+                               invalid signature, modified report, input mismatch).
           help                Show this message.
 
         OPTIONS (report / ela / metadata / clone / doublecompression / prnu / cfa / jpegghost / thumbnail / aigenerated / noiselevel):
@@ -711,6 +719,27 @@ enum CLI {
                             every check), or off (only the calibrated
                             confidence and technical details). Overrides
                             report.narrative / report.narrativeVerbosity.
+
+        SIGNING (any image, video, or audio report):
+          --output <file>  Write the report to <file> instead of printing it.
+          --sign-with <keyfile>
+                           Sign the report: hash the analyzed file and the report
+                            (and the --html-report, if any), record them with the
+                            version, time, detectors, and configuration in
+                            <file>.custody.json, and sign that record with the
+                            private key into <file>.custody.sig. Needs --output.
+          --timestamp-url <url>
+                           Also get an RFC 3161 trusted timestamp for the
+                            signature from this authority (only a hash is sent),
+                            saved as <file>.custody.tsr. Needs --sign-with.
+
+        OPTIONS (verify-report):
+          --public-key <file>
+                           The signer's public key (required).
+          --input <file>   Also confirm this is the file that was analyzed.
+          --record <file>, --signature <file>
+                           The custody record and signature, if not next to the
+                            report as <report>.custody.json and .custody.sig.
 
         VIDEO FILES:
           Videos (MP4, MOV, MKV, WebM, AVI, MPEG-TS, FLV, ...) are recognized
@@ -814,6 +843,9 @@ enum CLI {
           forensiclens-cli report interview.wav
           forensiclens-cli audiosplice voicemail.m4a --json
           forensiclens-cli report podcast.mp3 --max-audio-duration 0
+          forensiclens-cli generate-keypair ~/.forensiclens/custody
+          forensiclens-cli report photo.jpg --output photo-report.txt --sign-with ~/.forensiclens/custody.key
+          forensiclens-cli verify-report photo-report.txt --public-key custody.pub --input photo.jpg
         """)
     }
 }
