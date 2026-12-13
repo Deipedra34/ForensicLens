@@ -89,11 +89,11 @@ enum CLI {
             // analysis; everything else is read as an image, as always.
             if VideoContainer.detect(fileAt: imagePath) != nil {
                 let mediaConfig = try applyingAudioOptions(parsed, to: applyingVideoOptions(parsed, to: config))
-                return runVideo(path: imagePath, only: only, config: mediaConfig, json: jsonOutput, htmlReportPath: htmlReportPath, output: output)
+                return runVideo(path: imagePath, command: command, only: only, config: mediaConfig, json: jsonOutput, htmlReportPath: htmlReportPath, output: output)
             }
             if AudioContainer.detect(fileAt: imagePath) != nil {
                 let mediaConfig = try applyingAudioOptions(parsed, to: applyingVideoOptions(parsed, to: config))
-                return runAudio(path: imagePath, only: only, config: mediaConfig, json: jsonOutput, htmlReportPath: htmlReportPath, output: output)
+                return runAudio(path: imagePath, command: command, only: only, config: mediaConfig, json: jsonOutput, htmlReportPath: htmlReportPath, output: output)
             }
             if let only, only.isSubset(of: videoOnlyCommands) {
                 eprint("Error: \(command) analyzes video files, and \"\(imagePath)\" isn't one (or isn't a container ForensicLens recognizes).")
@@ -139,7 +139,7 @@ enum CLI {
     /// Handles `report`, `gop`, `prnutemporal`, or a single image check on
     /// a video file: samples frames, runs the checks (see `VideoAnalyzer`),
     /// and prints the video report as text or JSON.
-    private static func runVideo(path: String, only: Set<String>?, config: ForensicLensConfig, json: Bool, htmlReportPath: String?, output: ReportOutput) -> Int32 {
+    private static func runVideo(path: String, command: String, only: Set<String>?, config: ForensicLensConfig, json: Bool, htmlReportPath: String?, output: ReportOutput) -> Int32 {
         guard htmlReportPath == nil else {
             eprint("Error: --html-report is available for images only; use --json for a video's complete report.")
             return 1
@@ -153,11 +153,13 @@ enum CLI {
                 eprint("Warning: the audio track was skipped: \(skipped)")
             }
             try output.emit(json ? try jsonString(for: report) : VideoReportTextRenderer.render(report))
+            try output.sign(input: path, json: json, htmlReport: nil, kind: "video", command: command,
+                            detectors: report.report.findings.map(\.analyzerID), configuration: config)
             return 0
         } catch VideoForensicsError.noVideoStream {
             // An audio-only file in a video container (an M4A without its
             // own brand, Matroska or WebM audio): analyze its audio instead.
-            return runAudio(path: path, only: only, config: config, json: json, htmlReportPath: nil, output: output)
+            return runAudio(path: path, command: command, only: only, config: config, json: json, htmlReportPath: nil, output: output)
         } catch {
             eprint("Error: \(error)")
             return 1
@@ -194,7 +196,7 @@ enum CLI {
     /// audio file: decodes its audio, runs the checks (see `AudioAnalyzer`),
     /// and prints the audio report as text or JSON. An image or video check
     /// asked for on an audio file has nothing to run on, which is an error.
-    private static func runAudio(path: String, only: Set<String>?, config: ForensicLensConfig, json: Bool, htmlReportPath: String?, output: ReportOutput) -> Int32 {
+    private static func runAudio(path: String, command: String, only: Set<String>?, config: ForensicLensConfig, json: Bool, htmlReportPath: String?, output: ReportOutput) -> Int32 {
         guard htmlReportPath == nil else {
             eprint("Error: --html-report is available for images only; use --json for an audio file's complete report.")
             return 1
@@ -208,6 +210,8 @@ enum CLI {
             let analyzer = try AudioAnalyzer.make(config: config)
             let report = try analyzer.analyze(path: path, only: audioChecks)
             try output.emit(json ? try jsonString(for: report) : AudioReportTextRenderer.render(report))
+            try output.sign(input: path, json: json, htmlReport: nil, kind: "audio", command: command,
+                            detectors: report.report.findings.map(\.analyzerID), configuration: config)
             return 0
         } catch {
             eprint("Error: \(error)")
