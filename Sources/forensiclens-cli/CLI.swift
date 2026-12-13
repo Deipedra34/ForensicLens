@@ -43,6 +43,9 @@ enum CLI {
         if command == "generate-keypair" {
             return SigningCommands.generateKeypair(parsed)
         }
+        if command == "verify-report" {
+            return SigningCommands.verifyReport(parsed)
+        }
 
         guard let imagePath = parsed.positionals.first else {
             eprint("Error: missing <image-path> argument.")
