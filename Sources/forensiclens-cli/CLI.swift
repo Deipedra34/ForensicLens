@@ -122,6 +122,8 @@ enum CLI {
                 // stderr, so `--json` output on stdout stays pipeable.
                 eprint("HTML report written to \(htmlReportPath)")
             }
+            try output.sign(input: imagePath, json: jsonOutput, htmlReport: htmlReportPath, kind: "image", command: command,
+                            detectors: report.findings.map(\.analyzerID), configuration: config)
             return 0
         } catch {
             eprint("Error: \(error)")
@@ -821,6 +823,7 @@ enum CLIError: Error, CustomStringConvertible {
     case referenceWithPRNUDisabled
     case invalidNarrative(String)
     case videoOptionForImage(String)
+    case signingNeedsOutput
 
     var description: String {
         switch self {
@@ -846,6 +849,8 @@ enum CLIError: Error, CustomStringConvertible {
             return "--narrative must be brief, full, or off, got \"\(value)\"."
         case .videoOptionForImage(let option):
             return "\(option) applies to video and audio files only."
+        case .signingNeedsOutput:
+            return "--sign-with needs --output <file>: a signed report has to be a file, so its hash can be recorded and checked later."
         }
     }
 }
