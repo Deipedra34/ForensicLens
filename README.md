@@ -165,7 +165,8 @@ Above a configurable size threshold, `ForensicLensEngine` routes an image throug
 | Calibrated confidence score with a plain-language explanation (brief or full) and a technical appendix | Yes, see [Confidence Scoring and Reports](#confidence-scoring-and-reports) |
 | Video files: image checks on sampled frames, encoding-structure and cross-frame sensor-noise checks, timeline report | Yes, with FFmpeg installed (run as separate processes; see [Video Forensics](#video-forensics)) |
 | Audio files and video soundtracks: waveform splice, codec re-encoding, and background-noise checks on the same timeline | Yes, with FFmpeg installed (the same decode path; see [Audio Forensics](#audio-forensics)) |
-| Third-party dependencies | None to build; libheif and libwebp are optional at run time |
+| Signed chain-of-custody records for reports (Ed25519, optional RFC 3161 timestamps) | Yes, see [Chain of Custody & Report Signing](#chain-of-custody--report-signing) |
+| Third-party dependencies | None for the image library; the CLI's report signing uses swift-crypto. libheif, libwebp, and FFmpeg are optional at run time |
 
 ### HTML visual report
 
@@ -956,6 +957,39 @@ forensiclens-cli verify-report photo-report.txt --public-key custody.pub --input
 
 Every check is listed with `[ok]` or `[FAIL]`, followed by what the signed record says: tool version, time, input, command, and detectors. The exit status is 0 when the report verifies and 3 when it doesn't. A usage error or an unreadable or malformed file exits with 1, so scripts can tell "doesn't verify" from "couldn't be checked".
 
+### What this proves, and what it doesn't
+
+A report that verifies proves two things. First, it is byte for byte the report that was signed, and the record names the exact file analyzed, the ForensicLens version, the detectors, and the configuration. Second, whoever signed it held the private key. Nothing more:
+
+- **It says nothing about whether the analyzed file is authentic.** A tampered image, correctly analyzed and signed, is still just a faithfully signed record of that analysis. The signature covers the report, not the truth of what the report concludes, and the detectors' limitations apply exactly as they always do.
+- **The signer is whoever holds the key.** A verified signature ties the report to the key, not to a person. That link only holds as far as the private key was kept private, and as far as the verifier got the public key from a trustworthy source. That's what the fingerprint is for.
+- **The time in the record comes from the local system clock.** It is the time on the machine that signed, and anyone who controls that machine can set its clock. Without a trusted timestamp, `createdAt` shows when the signer's computer *said* it was, nothing more.
+- **This is a supporting evidentiary aid, not legal advice.** It is not a substitute for legal advice about what any jurisdiction or institution will accept as proof. Rules on electronic evidence, signatures, and chain of custody differ between courts and countries. Ask a lawyer before relying on these records in a legal process.
+
+### Trusted timestamps (RFC 3161)
+
+An independent timestamp authority (TSA) can vouch for when the signature existed, instead of the local clock:
+
+```sh
+forensiclens-cli report photo.jpg --output photo-report.txt --sign-with custody.key --timestamp-url https://freetsa.org/tsr
+```
+
+After signing, ForensicLens sends the authority an RFC 3161 request. The request carries only the SHA-256 of the signature and a random nonce; no report, record, or file ever leaves the machine. The authority's token is saved as `photo-report.txt.custody.tsr`, and the signature file points to it. The signed record itself still says `local system clock`, because a record can't contain a timestamp of its own signature. The token is separate evidence about the signature. If the authority can't be reached or refuses, signing fails with that error rather than silently skipping the timestamp. The option is off unless `--timestamp-url` is given, so ForensicLens never contacts the network on its own.
+
+`verify-report` checks that the token is present and covers this exact signature, and shows the authority's time. It does **not** check the authority's own signature on the token or its certificate chain. That needs a CMS and X.509 implementation, which this module doesn't have yet, so it is a documented gap. Check it with OpenSSL and the authority's CA certificate (published by the authority; `tsa-ca.pem` below). The hash that was timestamped is stored in the signature file as `timestamp.imprint`:
+
+```sh
+openssl ts -verify -in photo-report.txt.custody.tsr -token_in \
+  -digest "$(jq -r .timestamp.imprint photo-report.txt.custody.sig)" \
+  -CAfile tsa-ca.pem
+```
+
+Until that step is part of `verify-report`, a timestamp counts as verified only once OpenSSL has checked it. Without `--timestamp-url`, the only time is the local clock, with the limitation described above.
+
+### Why swift-crypto
+
+Hashing and signing are the one place in ForensicLens where a dependency is clearly the right call. Hand-written cryptography is easy to get subtly wrong, and wrong signatures don't announce themselves. ForensicLens uses [swift-crypto](https://github.com/apple/swift-crypto), Apple's open-source Swift cryptography library, for SHA-256 and Ed25519. It has the same API as CryptoKit: on macOS it uses CryptoKit itself, and on Linux the audited BoringSSL code underneath. Only the `ReportSigning` module (and through it the CLI) depends on it. The `ForensicLens` library, the image analyzers, and the WebAssembly demo still build with nothing but the Swift toolchain. The only code here that isn't from swift-crypto lays bytes out: the key file format and the small DER encoder for timestamp requests. Neither computes anything cryptographic.
+
 ## Web Demo
 
 `web/` is a static page that runs the full analysis pipeline in the browser: every analyzer the CLI runs, from ELA and EXIF/metadata through the AI-generated image check and the noise-level check. It uses the same `ForensicLensEngine` and analyzers as the CLI, compiled to WebAssembly. Pick or drag in an image to get the overall suspicion score, a "What this means" card with the calibrated confidence and the plain-language explanation (with the check-by-check walkthrough behind a disclosure), each analyzer's score, summary, and indicators, and the flagged regions drawn over the image (one toggleable color per analyzer, as in the HTML report). A "Try a sample" button loads a bundled copy-move forgery.
@@ -1472,7 +1506,7 @@ A few format-specific notes:
 
 ### Installing libheif and libwebp
 
-HEIC is HEVC-coded, and writing an HEVC decoder is far outside this project's scope. ForensicLens uses the reference open-source implementations instead: [libheif](https://github.com/strukturag/libheif) (with libde265 for HEVC), used by GIMP, ImageMagick, and most Linux desktops, and Google's [libwebp](https://chromium.googlesource.com/webm/libwebp). Neither is linked at build time. The `CImageCodecs` target opens them with `dlopen` the first time a HEIF or WebP file needs decoding, declaring only the functions it uses from their long-stable C APIs. That keeps the build dependency-free: `swift build` needs nothing but the Swift toolchain, exactly as before, so the GitHub Action, the pre-commit hook, the WebAssembly demo, and Swift Package Index builds are unaffected. Installing either library later turns its format on without rebuilding. macOS and Linux use the same code path. macOS's ImageIO can decode HEIC natively, but using it there and libheif on Linux would give two decoders with slightly different output for the same file.
+HEIC is HEVC-coded, and writing an HEVC decoder is far outside this project's scope. ForensicLens uses the reference open-source implementations instead: [libheif](https://github.com/strukturag/libheif) (with libde265 for HEVC), used by GIMP, ImageMagick, and most Linux desktops, and Google's [libwebp](https://chromium.googlesource.com/webm/libwebp). Neither is linked at build time. The `CImageCodecs` target opens them with `dlopen` the first time a HEIF or WebP file needs decoding, declaring only the functions it uses from their long-stable C APIs. That keeps the image library dependency-free: building it needs nothing but the Swift toolchain, so the WebAssembly demo is unaffected. (The CLI also fetches swift-crypto, for report signing.) Installing either library later turns its format on without rebuilding. macOS and Linux use the same code path. macOS's ImageIO can decode HEIC natively, but using it there and libheif on Linux would give two decoders with slightly different output for the same file.
 
 Install the libraries (runtime packages are enough, no `-dev` packages needed):
 
@@ -1666,6 +1700,13 @@ Audio analysis is tested the same way, from the pure checks up:
 With FFmpeg installed, four more test files run:
 - **`AudioVideoEndToEndTests.swift`** encodes a video whose soundtrack has another recording cut in at 1.4 s, with a keyframe forced at the same moment. The cut and the noisier stretch must be flagged on the video's timeline, next to and agreeing with the encoding-structure finding.
 - **`AudioFileEndToEndTests.swift`** runs the same take as a WAV file. It also covers an MP3 track with a stretch encoded at 32 kbit/s and the whole file then re-encoded at 128 (when the FFmpeg build includes LAME), a 192 kbit/s AAC file made from a 16 kbit/s one, corrupt and missing files, and the audio commands, including an audio-only Matroska file falling back from video to audio analysis.
+
+Report signing is tested without the network:
+- **`FileDigestTests.swift`** checks SHA-256 against the FIPS 180-2 test vectors, that the same bytes always hash the same, from memory or from files of any size, and that one flipped bit changes the hash.
+- **`SigningKeyTests.swift`** checks key round trips, the owner-only private key file, that an existing key is never overwritten, and a clear error for each malformed key file, including the public key used as a private one and the reverse.
+- **`ReportSigningTests.swift`** signs a report and an HTML report and checks the record. It then checks that verification passes, and that each failure gets its own verdict: a modified report, a missing or modified second report, a wrong public key, an edited record, a forged signature, and the wrong input file.
+- **`TrustedTimestampTests.swift`** checks the exact bytes of an RFC 3161 request, reading granted and rejected responses and a token's imprint and time, and how verification treats a token for this signature, for another signature, and a missing one.
+- **`SigningCLITests.swift`** covers `generate-keypair`, `--sign-with` on image reports (text, JSON, and HTML) and, with FFmpeg, audio reports, `verify-report`'s exit codes, and every misuse error.
 
 The WebAssembly build has its own smoke test, `node web/smoke-test.mjs`, run after `scripts/wasm/build.sh` (see [Web Demo](#web-demo)). It also checks that reports carry the calibrated confidence and the narrative, and that combining per-analyzer runs gives the same ones as a full run. It isn't part of `swift test` or CI, since it needs the Swift SDK for WebAssembly.
 
