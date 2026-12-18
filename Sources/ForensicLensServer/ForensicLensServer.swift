@@ -31,6 +31,7 @@ public enum ForensicLensServer {
 
         let api: any RoutesBuilder = configuration.apiKey.map { app.grouped(APIKeyMiddleware(key: $0)) } ?? app
         AnalyzeController(context: context).register(on: api)
+        JobsController(context: context).register(on: api)
     }
 }
 
