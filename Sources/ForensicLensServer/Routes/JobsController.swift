@@ -19,6 +19,27 @@ struct JobsController: Sendable {
         let maxSize = ByteCount(value: context.configuration.maxUploadBytes)
         routes.on(.POST, "analyze", "async", body: .collect(maxSize: maxSize), use: submit)
         routes.get("jobs", ":id", use: status)
+        routes.get("jobs", ":id", "report", use: report)
+    }
+
+    /// The report of a complete job; a 409 while it's queued or running,
+    /// or when it failed, with a code saying which.
+    @Sendable
+    func report(_ request: Request) async throws -> Response {
+        let record = try await self.record(for: request)
+        switch record.status {
+        case .complete:
+            guard let output = record.output else {
+                throw APIError(status: .internalServerError, code: "internal_error", message: "the job finished without a report")
+            }
+            return AnalyzeController.reportResponse(output.report, kind: output.kind)
+        case .failed:
+            throw APIError(status: .conflict, code: "job_failed",
+                           message: "the job failed, so there's no report: \(record.failureReason ?? "unknown error")")
+        case .queued, .running:
+            throw APIError(status: .conflict, code: "job_not_finished",
+                           message: "the job is still \(record.status.rawValue); poll \(JobStatusResponse.statusPath(for: record.id)) until it's complete")
+        }
     }
 
     @Sendable
