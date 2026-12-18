@@ -18,6 +18,23 @@ struct JobsController: Sendable {
     func register(on routes: any RoutesBuilder) {
         let maxSize = ByteCount(value: context.configuration.maxUploadBytes)
         routes.on(.POST, "analyze", "async", body: .collect(maxSize: maxSize), use: submit)
+        routes.get("jobs", ":id", use: status)
+    }
+
+    @Sendable
+    func status(_ request: Request) async throws -> JobStatusResponse {
+        let record = try await self.record(for: request)
+        return JobStatusResponse(record, kind: await context.jobKinds.kind(for: record.id))
+    }
+
+    /// The record of the job named in the path, or a 404 for an id that
+    /// isn't one (malformed, never submitted, or expired).
+    private func record(for request: Request) async throws -> JobRecord<AnalysisResult> {
+        let text = request.parameters.get("id") ?? ""
+        guard let id = UUID(uuidString: text), let record = await context.queue.record(for: id) else {
+            throw APIError.jobNotFound(text)
+        }
+        return record
     }
 
     @Sendable
