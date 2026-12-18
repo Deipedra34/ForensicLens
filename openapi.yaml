@@ -125,6 +125,51 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /jobs/{id}:
+    get:
+      operationId: getJob
+      summary: A job's status
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      responses:
+        "200":
+          description: The job's current status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JobNotFound"
+  /jobs/{id}/report:
+    get:
+      operationId: getJobReport
+      summary: A complete job's report
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      responses:
+        "200":
+          description: The report.
+          headers:
+            X-ForensicLens-Media-Kind:
+              $ref: "#/components/headers/MediaKind"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JobNotFound"
+        "409":
+          description: |
+            `job_not_finished`: the job is still queued or running; keep polling its status.
+            `job_failed`: the job failed, so there's no report; the message says why.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   securitySchemes:
     apiKey:
@@ -134,6 +179,15 @@ components:
       description: |
         Required on every endpoint except /health when the server was started
         with an API key (FORENSICLENS_API_KEY or --api-key-file).
+  parameters:
+    JobID:
+      name: id
+      in: path
+      required: true
+      description: The job id POST /analyze/async returned.
+      schema:
+        type: string
+        format: uuid
   headers:
     MediaKind:
       description: What the upload was analyzed as.
@@ -179,6 +233,12 @@ components:
             $ref: "#/components/schemas/Error"
     UnsupportedMediaType:
       description: "`unsupported_media_type`: not an image, video, or audio format ForensicLens recognizes."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    JobNotFound:
+      description: "`job_not_found`: no such job. It never existed, the id is malformed, or its results expired."
       content:
         application/json:
           schema:
