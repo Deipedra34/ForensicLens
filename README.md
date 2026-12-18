@@ -1084,6 +1084,28 @@ curl http://127.0.0.1:8080/jobs/0b5c6a1e-.../report
 curl -H "X-API-Key: $FORENSICLENS_API_KEY" -F file=@photo.jpg http://127.0.0.1:8080/analyze
 ```
 
+### Security and data retention
+
+**This is not a hardened internet-facing service.** It has no TLS of its own, no rate limiting, and no access control beyond one optional shared key. It's meant for this machine or a trusted internal network:
+
+- **It listens on `127.0.0.1` by default.** Nothing beyond this machine can reach it until you pass `--host 0.0.0.0` (or publish the Docker port more widely).
+- **The API key is basic access control, not authentication.** When one is set (`FORENSICLENS_API_KEY`, or `--api-key-file` to keep it out of the process list), every request except `GET /health` must send it in `X-API-Key`, or gets `401`. It's a single shared secret, compared in constant time, and sent in the clear unless something in front adds TLS.
+- **To serve other machines, put it behind your own reverse proxy and auth layer**, which terminates TLS, authenticates callers, limits request rates and sizes, and logs access. Don't expose it to the public internet directly.
+- **Nothing is retained by default.** An upload is written to a private directory (readable by the server's user only) under a random name, and deleted as soon as its analysis ends, whether it succeeded or not. A synchronous report exists only in its response. An asynchronous job's status and report are kept in memory for `--report-ttl` seconds after it finishes (15 minutes by default), then deleted, after which its id answers `404`. Whatever is left in the upload directory on shutdown is deleted too.
+- **Persistence is opt-in.** With `--persist-dir`, each upload and its report are also kept in `<dir>/<id>/` (`upload.<ext>` and `report.json`, where `<id>` is the job's id, or for a synchronous request the `X-ForensicLens-Persisted-ID` response header), and the server never deletes them. If that directory can't be written, the request or job fails with `persistence_failed` rather than quietly keeping nothing. In Docker, mount a volume the image's `forensiclens` user can write.
+- **Uploads are buffered in memory** up to `--max-upload-mb` (256 MiB by default) before anything is analyzed. Size the limit, `--workers`, and `--queue-capacity` to the memory you have.
+
+### Limitations
+
+- **One node, in memory.** The job queue lives in the server process: no clustering, no horizontal scaling, no shared state between instances. Jobs that are queued or running when the server stops are lost, and so are finished results not yet fetched. Running several instances behind a load balancer doesn't work for the asynchronous flow, since a job can only be polled on the instance that accepted it.
+- **No per-request options.** Every request runs the full `report` analysis with the config the server started with. Run separate instances for different configs.
+- **Video and audio need FFmpeg**, as for the CLI. Without it, image analysis works and video and audio jobs fail with an error saying FFmpeg is missing. The Docker image includes it.
+- **No streaming of large uploads to disk**, as noted above, and no resumable uploads.
+
+### Why Vapor
+
+The server is built on [Vapor](https://vapor.codes), a widely used Swift web framework on Apple's SwiftNIO that runs on macOS and Linux, for the same reason signing uses swift-crypto rather than hand-written cryptography. HTTP parsing, keep-alive, request size limits, and multipart decoding are easy to get subtly wrong, and mistakes there are security bugs. It's isolated the same way: only the `ForensicLensServer` target and the `forensiclens-server` executable depend on it. The `ForensicLens` library, the CLI, and the WebAssembly demo don't, and `swift build --product forensiclens-cli` never compiles it. The job queue (`Sources/JobQueue`) has no dependencies at all, and routing (`Sources/ForensicLensServer/Routes`) is kept apart from the code that hands an upload to the analyzers (`Sources/ForensicLensServer/Analysis`), which holds no analysis logic of its own.
+
 ## Web Demo
 
 `web/` is a static page that runs the full analysis pipeline in the browser: every analyzer the CLI runs, from ELA and EXIF/metadata through the AI-generated image check and the noise-level check. It uses the same `ForensicLensEngine` and analyzers as the CLI, compiled to WebAssembly. Pick or drag in an image to get the overall suspicion score, a "What this means" card with the calibrated confidence and the plain-language explanation (with the check-by-check walkthrough behind a disclosure), each analyzer's score, summary, and indicators, and the flagged regions drawn over the image (one toggleable color per analyzer, as in the HTML report). A "Try a sample" button loads a bundled copy-move forgery.
