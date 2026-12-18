@@ -60,7 +60,7 @@ struct JobsController: Sendable {
 
     @Sendable
     func submit(_ request: Request) async throws -> Response {
-        let upload = try AnalyzeController.decodeUpload(request)
+        let upload = try AnalyzeController.decodeUpload(request, maxBytes: context.configuration.maxUploadBytes)
         let uploads = context.uploads
         let url = try uploads.store(Data(buffer: upload.data), originalFilename: upload.filename)
         let kind: MediaKind

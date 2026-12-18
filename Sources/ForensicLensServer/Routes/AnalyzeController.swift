@@ -17,7 +17,7 @@ struct AnalyzeController: Sendable {
 
     @Sendable
     func analyze(_ request: Request) async throws -> Response {
-        let upload = try Self.decodeUpload(request)
+        let upload = try Self.decodeUpload(request, maxBytes: context.configuration.maxUploadBytes)
         let url = try context.uploads.store(Data(buffer: upload.data), originalFilename: upload.filename)
         defer { context.uploads.remove(url) }
 
@@ -55,8 +55,16 @@ struct AnalyzeController: Sendable {
         var file: File
     }
 
-    /// The uploaded file, or a 400 saying what a valid upload looks like.
-    static func decodeUpload(_ request: Request) throws -> File {
+    /// The uploaded file, or a 400 saying what a valid upload looks like
+    /// (a 413 when it's over the size limit).
+    ///
+    /// The route's body limit already stops an oversized upload while it
+    /// streams in; this check covers a body that arrived whole.
+    static func decodeUpload(_ request: Request, maxBytes: Int) throws -> File {
+        if let size = request.body.data?.readableBytes, size > maxBytes {
+            throw APIError(status: .payloadTooLarge, code: "payload_too_large",
+                           message: "the upload is larger than this server accepts (\(maxBytes) bytes at most)")
+        }
         let form: UploadForm
         do {
             form = try request.content.decode(UploadForm.self)
