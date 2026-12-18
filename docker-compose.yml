@@ -1,0 +1,32 @@
+# A minimal deployment of forensiclens-server (see README.md, "REST API &
+# Docker"):
+#
+#   FORENSICLENS_API_KEY=$(openssl rand -hex 32) docker compose up -d
+#   curl -H "X-API-Key: $FORENSICLENS_API_KEY" -F file=@photo.jpg http://127.0.0.1:8080/analyze
+#
+# The port is published on 127.0.0.1 only. To serve other machines, put a
+# reverse proxy with TLS and real access control in front of it rather than
+# publishing it more widely: the server itself has no TLS and no rate limiting.
+services:
+  forensiclens:
+    build: .
+    image: forensiclens-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      # Leave unset (or empty) to run without a key on a trusted machine.
+      FORENSICLENS_API_KEY: ${FORENSICLENS_API_KEY:-}
+      FORENSICLENS_WORKERS: "2"
+      FORENSICLENS_QUEUE_CAPACITY: "16"
+      # Seconds a finished job's report stays available.
+      FORENSICLENS_REPORT_TTL: "900"
+      FORENSICLENS_MAX_UPLOAD_MB: "256"
+      # Uncomment (with the volume below) to keep every upload and report.
+      # Off by default: nothing is retained.
+      # FORENSICLENS_PERSIST_DIR: /data
+    # volumes:
+    #   - ./forensiclens-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: unless-stopped
