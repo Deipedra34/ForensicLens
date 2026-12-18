@@ -177,6 +177,19 @@ let package = Package(
             path: "Sources/forensiclens-cli"
         ),
 
+        // MARK: - Job queue
+        //
+        // The bounded, in-memory job queue behind the REST API server's
+        // asynchronous endpoints: job statuses and the transitions allowed
+        // between them, a fixed number of workers, a cap on how many jobs
+        // may wait, and expiry of finished jobs. Pure Swift with no
+        // dependencies (it knows nothing about HTTP or about analysis), so
+        // its state machine is tested on its own in JobQueueTests.
+        .target(
+            name: "JobQueue",
+            path: "Sources/JobQueue"
+        ),
+
         // MARK: - Benchmark JSON schema
         //
         // The `BenchmarkResult` / `BenchmarkReport` Codable model shared by

@@ -1,0 +1,84 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:ForensicLens}",
+            "name": "Debug forensiclens-cli",
+            "target": "forensiclens-cli",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug forensiclens-cli"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:ForensicLens}",
+            "name": "Release forensiclens-cli",
+            "target": "forensiclens-cli",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release forensiclens-cli"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:ForensicLens}",
+            "name": "Debug forensiclens-eval",
+            "target": "forensiclens-eval",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug forensiclens-eval"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:ForensicLens}",
+            "name": "Release forensiclens-eval",
+            "target": "forensiclens-eval",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release forensiclens-eval"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:ForensicLens}",
+            "name": "Debug forensiclens-readme-updater",
+            "target": "forensiclens-readme-updater",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug forensiclens-readme-updater"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:ForensicLens}",
+            "name": "Release forensiclens-readme-updater",
+            "target": "forensiclens-readme-updater",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release forensiclens-readme-updater"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:ForensicLens}",
+            "name": "Debug forensiclens-benchmark",
+            "target": "forensiclens-benchmark",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug forensiclens-benchmark"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:ForensicLens}",
+            "name": "Release forensiclens-benchmark",
+            "target": "forensiclens-benchmark",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release forensiclens-benchmark"
+        }
+    ]
+}
