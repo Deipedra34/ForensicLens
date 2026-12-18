@@ -1,0 +1,103 @@
+openapi: 3.1.0
+info:
+  title: ForensicLens REST API
+  version: 3.4.0
+  summary: The ForensicLens analysis pipeline over HTTP.
+  description: |
+    Served by `forensiclens-server` (see README.md, "REST API & Docker").
+
+    Images are analyzed while the request waits (`POST /analyze`). Video and
+    audio go through a job queue (`POST /analyze/async`, then poll
+    `GET /jobs/{id}` and fetch `GET /jobs/{id}/report`); images may use that
+    flow too.
+
+    Reports are exactly what `forensiclens-cli report <file> --json` prints
+    for the same file and configuration.
+
+    Not a hardened internet-facing service: no TLS, no rate limiting, one
+    shared API key at most, and a single-node in-memory queue. Put it behind
+    your own reverse proxy and access control before exposing it beyond the
+    machine it runs on.
+  license:
+    name: See LICENSE
+servers:
+  - url: http://127.0.0.1:8080
+    description: The default address (this machine only)
+security:
+  - {}
+  - apiKey: []
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Liveness, version, and job queue load
+      description: Never requires the API key.
+      security: []
+      responses:
+        "200":
+          description: The server is up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: |
+        Required on every endpoint except /health when the server was started
+        with an API key (FORENSICLENS_API_KEY or --api-key-file).
+  schemas:
+    Health:
+      type: object
+      required: [status, version, queue]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        version:
+          type: string
+          description: The ForensicLens version.
+          example: 3.4.0
+        queue:
+          $ref: "#/components/schemas/QueueStatistics"
+    QueueStatistics:
+      type: object
+      required: [queued, running, finished, workerCount, capacity]
+      properties:
+        queued:
+          type: integer
+          description: Jobs waiting for a worker.
+        running:
+          type: integer
+        finished:
+          type: integer
+          description: Finished jobs whose results haven't expired yet.
+        workerCount:
+          type: integer
+          description: Jobs analyzed at once.
+        capacity:
+          type: integer
+          description: Jobs that may wait before new ones get 503.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: |
+                Stable and machine-readable: bad_request, unauthorized,
+                not_found, payload_too_large, unsupported_media_type,
+                use_async_endpoint, analysis_failed, job_not_found,
+                job_not_finished, job_failed, queue_full,
+                persistence_failed, internal_error.
+              example: unsupported_media_type
+            message:
+              type: string
+              description: For people; may change between versions.
