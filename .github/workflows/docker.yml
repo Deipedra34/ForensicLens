@@ -1,0 +1,18 @@
+name: Docker
+
+# Builds the forensiclens-server image and runs the smoke test against it
+# (scripts/docker/smoke-test.sh): the health check, a synchronous image
+# analysis, and an asynchronous video job through the image's own FFmpeg.
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Build the image and run the smoke test
+        run: scripts/docker/smoke-test.sh
