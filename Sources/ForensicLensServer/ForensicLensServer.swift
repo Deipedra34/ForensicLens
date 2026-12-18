@@ -32,6 +32,7 @@ public enum ForensicLensServer {
         JobsController(context: context).register(on: api)
 
         app.lifecycle.use(Housekeeping(context: context))
+        app.storage[ServerContextKey.self] = context
     }
 
     private static func makeContext(configuration: ServerConfiguration, environment: [String: String]) async throws -> ServerContext {
@@ -81,4 +82,16 @@ struct HealthResponse: Content {
     var version: String
     /// How busy the job queue is, so a caller can back off before it's full.
     var queue: JobQueueStatistics
+}
+
+/// Where the application keeps its `ServerContext`, for code (the tests)
+/// that has the application but not the context.
+struct ServerContextKey: StorageKey {
+    typealias Value = ServerContext
+}
+
+extension Application {
+    var forensicLensContext: ServerContext? {
+        storage[ServerContextKey.self]
+    }
 }

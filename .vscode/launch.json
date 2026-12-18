@@ -79,6 +79,26 @@
             "target": "forensiclens-benchmark",
             "configuration": "release",
             "preLaunchTask": "swift: Build Release forensiclens-benchmark"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:ForensicLens}",
+            "name": "Debug forensiclens-server",
+            "target": "forensiclens-server",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug forensiclens-server"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:ForensicLens}",
+            "name": "Release forensiclens-server",
+            "target": "forensiclens-server",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release forensiclens-server"
         }
     ]
 }

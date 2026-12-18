@@ -298,5 +298,14 @@ package.targets += [
         dependencies: ["ForensicLensServer"],
         path: "Sources/forensiclens-server"
     ),
+    // HTTP-level tests of the server, through Vapor's in-memory test client.
+    .testTarget(
+        name: "ForensicLensServerTests",
+        dependencies: [
+            "ForensicLensServer", "JobQueue", "ForensicLens", "ImageDecoding",
+            .product(name: "VaporTesting", package: "vapor"),
+        ],
+        path: "Tests/ForensicLensServerTests"
+    ),
 ]
 #endif
