@@ -1,0 +1,13 @@
+# Only what the server image's build needs goes into the build context.
+.build
+.git
+.github
+.swiftpm
+.vscode
+wasm
+web
+docs
+scripts
+*.md
+!README.md
+benchmark-results.json
