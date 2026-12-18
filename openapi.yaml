@@ -40,6 +40,91 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+  /analyze:
+    post:
+      operationId: analyzeImage
+      summary: Analyze an image while the request waits
+      description: |
+        Runs the full `report` analysis on an uploaded image and returns the
+        report. Video and audio are refused with 422 `use_async_endpoint`;
+        send them to /analyze/async. Nothing is kept after the response
+        unless the server runs with --persist-dir.
+      requestBody:
+        $ref: "#/components/requestBodies/Upload"
+      responses:
+        "200":
+          description: The image's report.
+          headers:
+            X-ForensicLens-Media-Kind:
+              $ref: "#/components/headers/MediaKind"
+            X-ForensicLens-Persisted-ID:
+              description: Only with --persist-dir. The folder in the persistence directory holding this upload and report.
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          description: |
+            `use_async_endpoint`: the upload is video or audio.
+            `analysis_failed`: the image's format was recognized but it couldn't be decoded or analyzed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /analyze/async:
+    post:
+      operationId: submitAnalysisJob
+      summary: Queue an image, video, or audio file for analysis
+      description: |
+        Accepts the upload as a job and answers at once. Poll the job's
+        statusURL (also in the Location header) until it's complete or
+        failed, then fetch its reportURL.
+      requestBody:
+        $ref: "#/components/requestBodies/Upload"
+      responses:
+        "202":
+          description: The job was accepted.
+          headers:
+            Location:
+              description: The job's status URL.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "503":
+          description: "`queue_full`: every worker is busy and the queue is at capacity. Retry after the delay given."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   securitySchemes:
     apiKey:
@@ -49,7 +134,110 @@ components:
       description: |
         Required on every endpoint except /health when the server was started
         with an API key (FORENSICLENS_API_KEY or --api-key-file).
+  headers:
+    MediaKind:
+      description: What the upload was analyzed as.
+      schema:
+        $ref: "#/components/schemas/MediaKind"
+  requestBodies:
+    Upload:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required: [file]
+            properties:
+              file:
+                type: string
+                format: binary
+                description: |
+                  The file to analyze. Its format is recognized from its
+                  content (the filename's extension only helps with a video
+                  whose header is damaged), the same way the CLI does.
+          encoding:
+            file:
+              contentType: application/octet-stream
+  responses:
+    BadRequest:
+      description: "`bad_request`: not a multipart upload, no `file` field, or an empty file."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: "`unauthorized`: an API key is configured and the request's X-API-Key is missing or wrong."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PayloadTooLarge:
+      description: "`payload_too_large`: the upload is over the server's limit (--max-upload-mb)."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    UnsupportedMediaType:
+      description: "`unsupported_media_type`: not an image, video, or audio format ForensicLens recognizes."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalError:
+      description: "`persistence_failed` (--persist-dir couldn't be written) or `internal_error`."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
   schemas:
+    MediaKind:
+      type: string
+      enum: [image, video, audio]
+    Report:
+      type: object
+      description: |
+        The report exactly as `forensiclens-cli report <file> --json` prints
+        it: for an image, the image report (findings, confidence, score,
+        narrative); for a video, the video report (sampling, encoding,
+        timeline, and the combined report); for audio, the audio report.
+        Its fields are documented in README.md, "Confidence Scoring and
+        Reports", and follow the library's Codable types.
+      additionalProperties: true
+    JobStatus:
+      type: object
+      required: [id, status, submittedAt, statusURL]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, running, complete, failed]
+          description: |
+            queued -> running -> complete or failed. A finished job never
+            changes again, and disappears (404) once its results expire
+            (--report-ttl after it finished).
+        kind:
+          $ref: "#/components/schemas/MediaKind"
+        submittedAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        error:
+          type: string
+          description: Why the job failed; only when status is failed.
+        statusURL:
+          type: string
+          example: /jobs/0b5c6a1e-3f7d-4e2a-9c1b-2d8e4f6a7b90
+        reportURL:
+          type: string
+          description: Only when status is complete.
+          example: /jobs/0b5c6a1e-3f7d-4e2a-9c1b-2d8e4f6a7b90/report
     Health:
       type: object
       required: [status, version, queue]
