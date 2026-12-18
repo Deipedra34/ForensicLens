@@ -258,3 +258,45 @@ let package = Package(
         )
     ]
 )
+
+// MARK: - REST API server (macOS and Linux)
+//
+// `forensiclens-server` serves the same analysis pipeline over HTTP (see
+// README.md, "REST API & Docker"). It's built on Vapor, a widely used,
+// cross-platform Swift server framework on top of SwiftNIO, for the same
+// reason report signing uses swift-crypto: HTTP parsing, multipart
+// uploads, and connection handling are easy to get subtly wrong, so this
+// uses a maintained implementation instead of a hand-rolled one.
+//
+// Everything here is additive. The library and CLI targets above don't
+// depend on Vapor, so `swift build --product forensiclens-cli` (or
+// `--target ForensicLens`) never compiles it. Vapor and SwiftNIO don't
+// support Windows, so on Windows these targets aren't declared at all and
+// the rest of the package builds and tests exactly as before.
+#if !os(Windows)
+package.dependencies.append(
+    .package(url: "https://github.com/vapor/vapor.git", from: "4.115.0")
+)
+package.products.append(
+    .executable(name: "forensiclens-server", targets: ["forensiclens-server"])
+)
+package.targets += [
+    // Routing, request handling, and the glue between an upload and the
+    // analyzers. The analysis itself always happens in the existing
+    // library targets, which this only calls into.
+    .target(
+        name: "ForensicLensServer",
+        dependencies: [
+            .product(name: "Vapor", package: "vapor"),
+            "ForensicLens", "ImageDecoding", "VideoForensics", "AudioForensics", "JobQueue",
+        ],
+        path: "Sources/ForensicLensServer"
+    ),
+    // The executable: reads its options and runs the server.
+    .executableTarget(
+        name: "forensiclens-server",
+        dependencies: ["ForensicLensServer"],
+        path: "Sources/forensiclens-server"
+    ),
+]
+#endif
