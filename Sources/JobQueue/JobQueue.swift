@@ -83,6 +83,24 @@ public actor JobQueue<Output: Sendable> {
                                   workerCount: workerCount, capacity: capacity)
     }
 
+    /// Forgets every job that finished before `cutoff`, and returns their
+    /// ids. Queued and running jobs are never purged, however old.
+    ///
+    /// This is how finished jobs' results expire: the caller calls it
+    /// periodically with "now minus the retention time".
+    @discardableResult
+    public func purge(finishedBefore cutoff: Date) -> [UUID] {
+        var purged: [UUID] = []
+        for (id, record) in records {
+            guard record.status.isFinished, let finishedAt = record.finishedAt, finishedAt < cutoff else { continue }
+            purged.append(id)
+        }
+        for id in purged {
+            records.removeValue(forKey: id)
+        }
+        return purged
+    }
+
     /// Hands waiting jobs to free workers, oldest first.
     private func startWaitingJobs() {
         while runningCount < workerCount, !waiting.isEmpty {
