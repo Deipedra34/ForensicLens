@@ -108,3 +108,7 @@ The integrations analyze exactly what the CLI analyzes. See [Supported Formats](
 - **PNG** files aren't decoded yet. They're reported as skipped and never fail the check.
 - **BMP and PPM/PGM** files get every analyzer. Add them with `extensions` in the action, or `args: [--extensions, "bmp,ppm,jpg,jpeg,png"]` in the hook along with matching `types_or`/`files` filters.
 - **HEIF/HEIC and WebP** files get every analyzer except the JPEG-specific ones, but only where libheif and libwebp are installed, which GitHub's runners don't have by default. To scan them in the action, install the libraries in an earlier step (`sudo apt-get install -y libheif1 libheif-plugin-libde265 libwebp7` on `ubuntu-24.04`, `brew install libheif webp` on macOS) and add `heic,heif,hif,webp` to `extensions`. Without the libraries, those files are reported as skipped and never fail the check.
+
+## From another service: the REST API
+
+To call ForensicLens from a running system rather than as a check on a repository (a moderation pipeline, an internal review tool), run `forensiclens-server`, most easily from the Docker image, and send it files over HTTP. Images come back with a report in the response; video and audio go through a job you poll. See [REST API & Docker](README.md#rest-api--docker) in the README, and [`openapi.yaml`](openapi.yaml) to generate a client. It's meant for this machine or a trusted network, behind your own reverse proxy and access control, not for direct exposure to the internet.
