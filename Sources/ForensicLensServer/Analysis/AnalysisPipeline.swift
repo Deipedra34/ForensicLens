@@ -1,12 +1,13 @@
 import Foundation
 import ForensicLens
 import ImageDecoding
+import VideoForensics
 
 /// The bridge from an uploaded file to the existing analysis libraries.
 ///
 /// It holds no analysis logic of its own: an image goes to
 /// `ForensicLensEngine` (with the same `SuspicionScorer` and reporting the
-/// CLI uses), and the report is encoded to JSON with the CLI's own
+/// CLI uses), a video to `VideoAnalyzer`, audio to `AudioAnalyzer`, and the report is encoded to JSON with the CLI's own
 /// `--json` settings, so the API returns exactly what `forensiclens-cli
 /// report <file> --json` would print. Nothing here knows about HTTP.
 struct AnalysisPipeline: Sendable {
@@ -37,6 +38,37 @@ struct AnalysisPipeline: Sendable {
         let image = try ImageData.load([UInt8](bytes))
         let report = ForensicLensEngine(config: config, prnuReference: prnuReference).run(on: image)
         return try Self.encode(report)
+    }
+
+    /// Analyzes a file of the given kind and returns its report as JSON.
+    func analyze(at url: URL, kind: MediaKind) throws -> Data {
+        switch kind {
+        case .image:
+            return try analyzeImage(at: url)
+        case .video:
+            return try analyzeVideo(at: url)
+        case .audio:
+            return try analyzeAudio(at: url)
+        }
+    }
+
+    /// Analyzes a video's sampled frames and its audio track. A file in a
+    /// video container with no video stream (an M4A without its own
+    /// brand, audio-only Matroska or WebM) is analyzed as audio, as the
+    /// CLI does.
+    func analyzeVideo(at url: URL) throws -> Data {
+        do {
+            let analyzer = try VideoAnalyzer.make(config: config, environment: environment, prnuReference: prnuReference)
+            return try Self.encode(try analyzer.analyze(path: url.path))
+        } catch VideoForensicsError.noVideoStream {
+            return try analyzeAudio(at: url)
+        }
+    }
+
+    /// Analyzes an audio file.
+    func analyzeAudio(at url: URL) throws -> Data {
+        let analyzer = try AudioAnalyzer.make(config: config, environment: environment)
+        return try Self.encode(try analyzer.analyze(path: url.path))
     }
 
     /// The CLI's `--json` encoding.
