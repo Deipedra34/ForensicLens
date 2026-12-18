@@ -43,14 +43,20 @@ public actor JobQueue<Output: Sendable> {
     /// Accepts a job and returns its record: `running` if a worker was
     /// free, `queued` otherwise.
     ///
+    /// - Parameter id: The job's id; a new random one by default. A caller
+    ///   that names something after the job before it runs passes its own.
     /// - Throws: `JobQueueError.queueFull` when every worker is busy and
-    ///   `capacity` jobs are already waiting. Nothing is recorded then.
+    ///   `capacity` jobs are already waiting, or `duplicateID` when the
+    ///   queue already has a job with this id. Nothing is recorded then.
     @discardableResult
-    public func submit(_ work: @escaping Work) throws -> JobRecord<Output> {
+    public func submit(id: UUID = UUID(), _ work: @escaping Work) throws -> JobRecord<Output> {
+        guard records[id] == nil else {
+            throw JobQueueError.duplicateID(id)
+        }
         if runningCount >= workerCount, waiting.count >= capacity {
             throw JobQueueError.queueFull(capacity: capacity)
         }
-        let record = JobRecord<Output>(submittedAt: now())
+        let record = JobRecord<Output>(id: id, submittedAt: now())
         records[record.id] = record
         waiting.append((record.id, work))
         startWaitingJobs()

@@ -119,6 +119,18 @@ import Testing
         #expect(await queue.waitUntilFinished(next.id)?.output == 9)
     }
 
+    @Test func aCallerChosenIDIsKeptAndCantBeReused() async throws {
+        let queue = JobQueue<Int>(workerCount: 1, capacity: 1)
+        let id = UUID()
+        let record = try await queue.submit(id: id) { 1 }
+        #expect(record.id == id)
+        _ = await queue.waitUntilFinished(id)
+        await #expect(throws: JobQueueError.duplicateID(id)) {
+            try await queue.submit(id: id) { 2 }
+        }
+        #expect(await queue.record(for: id)?.output == 1)
+    }
+
     @Test func limitsAreClampedToSensibleMinimums() {
         let queue = JobQueue<Int>(workerCount: 0, capacity: -3)
         #expect(queue.workerCount == 1)

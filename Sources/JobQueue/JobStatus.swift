@@ -1,3 +1,5 @@
+import Foundation
+
 /// Where a job is in its life: waiting for a worker, being worked on, or
 /// finished one way or the other.
 ///
@@ -38,6 +40,8 @@ public enum JobQueueError: Error, Equatable, CustomStringConvertible {
     case queueFull(capacity: Int)
     /// A status change the state machine doesn't allow (see `JobStatus`).
     case invalidTransition(from: JobStatus, to: JobStatus)
+    /// A job was submitted with an id the queue already has.
+    case duplicateID(UUID)
 
     public var description: String {
         switch self {
@@ -45,6 +49,8 @@ public enum JobQueueError: Error, Equatable, CustomStringConvertible {
             return "the job queue is full (\(capacity) job(s) already waiting); try again later"
         case .invalidTransition(let from, let to):
             return "a \(from.rawValue) job can't become \(to.rawValue)"
+        case .duplicateID(let id):
+            return "there's already a job with id \(id.uuidString.lowercased())"
         }
     }
 }
