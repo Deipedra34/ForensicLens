@@ -2,6 +2,18 @@
 
 Notable changes, newest first. Each release's tag message has the same summary.
 
+## 3.4.0
+
+REST API server and Docker image.
+
+- `forensiclens-server` serves the analysis pipeline over HTTP: `POST /analyze` analyzes an image while the request waits; `POST /analyze/async`, `GET /jobs/{id}`, and `GET /jobs/{id}/report` run video, audio (and images, if wanted) through a job queue. Reports are exactly the CLI's `--json` output. Every error has a JSON body with a stable code.
+- A bounded job queue with a configurable number of workers and waiting jobs; a full queue answers 503 with `Retry-After`. Its state machine is its own dependency-free `JobQueue` module.
+- Listens on 127.0.0.1 by default, with an optional API key in `X-API-Key`. Not a hardened internet-facing service: no TLS or rate limiting, a single node, in memory. See README.md, "REST API & Docker".
+- No retention by default: uploads are deleted once analyzed, and finished jobs expire after `--report-ttl`. `--persist-dir` keeps uploads and reports when asked.
+- A Dockerfile bundling the server with FFmpeg, libheif, and libwebp, an example `docker-compose.yml`, and a smoke test that CI runs against the image.
+- `openapi.yaml` describes every endpoint, and a test keeps it in step with the server's routes.
+- Built on Vapor, on macOS and Linux only. The library, the CLI, and the WebAssembly build don't depend on it, and on Windows the server isn't part of the package.
+
 ## 3.3.0
 
 Chain of custody and report signing.
