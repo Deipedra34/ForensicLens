@@ -7,7 +7,10 @@ import Vapor
 /// The executable (`forensiclens-server`) and the tests both go through
 /// `configure`, so what's tested is exactly what runs.
 public enum ForensicLensServer {
-    public static func configure(_ app: Application, configuration: ServerConfiguration) async throws {
+    /// - Parameter environment: Where the video and audio analyzers look
+    ///   FFmpeg up (`FORENSICLENS_FFMPEG_PATH` and `PATH`).
+    public static func configure(_ app: Application, configuration: ServerConfiguration,
+                                 environment: [String: String] = ProcessInfo.processInfo.environment) async throws {
         app.http.server.configuration.hostname = configuration.host
         app.http.server.configuration.port = configuration.port
 
@@ -22,8 +25,12 @@ public enum ForensicLensServer {
             HealthResponse(status: "ok", version: ForensicLensVersion.current)
         }
 
+        let pipeline = try AnalysisPipeline.load(configPath: configuration.configPath, environment: environment)
+        let uploads = try UploadStore(parent: configuration.workDirectory)
+        let context = ServerContext(configuration: configuration, pipeline: pipeline, uploads: uploads)
+
         let api: any RoutesBuilder = configuration.apiKey.map { app.grouped(APIKeyMiddleware(key: $0)) } ?? app
-        _ = api
+        AnalyzeController(context: context).register(on: api)
     }
 }
 
