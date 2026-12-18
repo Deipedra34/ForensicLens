@@ -1042,6 +1042,48 @@ Each option can also be set through the environment variable shown. An option on
 | `--persist-dir` | `FORENSICLENS_PERSIST_DIR` | off | Keep every upload and report here. |
 | `--config` | `FORENSICLENS_CONFIG` | `forensiclens.yaml` | The analysis config, as for the CLI. Defaults if missing. |
 
+### Endpoints
+
+The complete reference is [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1), which every endpoint, status code, and schema is described in. Generate a client from it rather than writing one by hand. A test checks that it lists exactly the routes the server has.
+
+| Method and path | What it does |
+|---|---|
+| `GET /health` | `{"status":"ok","version":...,"queue":{...}}`, with how many jobs are queued and running. Never needs the API key. |
+| `POST /analyze` | Analyzes an image and answers `200` with its report. Video and audio get `422` with code `use_async_endpoint`. |
+| `POST /analyze/async` | Queues an image, video, or audio file. Answers `202` with the job and a `Location` header, or `503` with `Retry-After` when the queue is full. |
+| `GET /jobs/{id}` | The job's `status` (`queued`, `running`, `complete`, or `failed`), its timestamps, its `kind`, and on failure an `error` saying why. |
+| `GET /jobs/{id}/report` | The report of a complete job. `409` while it's still queued or running (`job_not_finished`), or when it failed (`job_failed`). |
+
+Uploads are `multipart/form-data` with the file in a field named `file`. The format is recognized from the file's content the same way the CLI recognizes it, so the filename doesn't matter (its extension only helps with a video whose header is damaged). The server always runs the full `report` analysis with the config it started with.
+
+Every error has the same body, with a stable `code` to branch on and a `message` for people:
+
+```json
+{"error": {"code": "unsupported_media_type", "message": "\"notes.txt\" isn't an image, video, or audio format ForensicLens recognizes (see `forensiclens-cli formats`)"}}
+```
+
+The codes are `bad_request` (not a multipart upload, no `file` field, an empty file), `unauthorized`, `payload_too_large`, `unsupported_media_type`, `use_async_endpoint`, `analysis_failed`, `job_not_found` (unknown, malformed, or expired id), `job_not_finished`, `job_failed`, `queue_full`, `persistence_failed`, `not_found`, and `internal_error`.
+
+### Example requests
+
+```bash
+# An image, analyzed while the request waits
+curl -F file=@photo.jpg http://127.0.0.1:8080/analyze
+
+# A video: queue it...
+curl -F file=@clip.mp4 http://127.0.0.1:8080/analyze/async
+# {"id":"0b5c6a1e-...","status":"queued","kind":"video","statusURL":"/jobs/0b5c6a1e-...",...}
+
+# ...poll until "status" is "complete" (or "failed", with an "error")...
+curl http://127.0.0.1:8080/jobs/0b5c6a1e-...
+
+# ...and fetch the report
+curl http://127.0.0.1:8080/jobs/0b5c6a1e-.../report
+
+# With an API key configured, every request but /health sends it
+curl -H "X-API-Key: $FORENSICLENS_API_KEY" -F file=@photo.jpg http://127.0.0.1:8080/analyze
+```
+
 ## Web Demo
 
 `web/` is a static page that runs the full analysis pipeline in the browser: every analyzer the CLI runs, from ELA and EXIF/metadata through the AI-generated image check and the noise-level check. It uses the same `ForensicLensEngine` and analyzers as the CLI, compiled to WebAssembly. Pick or drag in an image to get the overall suspicion score, a "What this means" card with the calibrated confidence and the plain-language explanation (with the check-by-check walkthrough behind a disclosure), each analyzer's score, summary, and indicators, and the flagged regions drawn over the image (one toggleable color per analyzer, as in the HTML report). A "Try a sample" button loads a bundled copy-move forgery.
