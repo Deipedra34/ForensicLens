@@ -16,9 +16,14 @@ public enum ForensicLensServer {
         app.middleware = Middlewares()
         app.middleware.use(APIErrorMiddleware())
 
+        // The health check stays open, so a container healthcheck or load
+        // balancer needs no key; it reveals nothing beyond the version.
         app.get("health") { _ async -> HealthResponse in
             HealthResponse(status: "ok", version: ForensicLensVersion.current)
         }
+
+        let api: any RoutesBuilder = configuration.apiKey.map { app.grouped(APIKeyMiddleware(key: $0)) } ?? app
+        _ = api
     }
 }
 
