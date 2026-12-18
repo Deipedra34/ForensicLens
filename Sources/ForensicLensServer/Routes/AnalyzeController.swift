@@ -22,6 +22,10 @@ struct AnalyzeController: Sendable {
         defer { context.uploads.remove(url) }
 
         let kind = try Self.detectKind(of: url, filename: upload.filename)
+        guard kind.isAnalyzedSynchronously else {
+            throw APIError(status: .unprocessableEntity, code: "use_async_endpoint",
+                           message: "\(kind.rawValue) files are analyzed asynchronously: POST them to /analyze/async and poll the job it returns")
+        }
         let pipeline = context.pipeline
         let report: Data
         do {
