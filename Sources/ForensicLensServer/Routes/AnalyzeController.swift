@@ -33,7 +33,19 @@ struct AnalyzeController: Sendable {
         } catch {
             throw APIError.analysisFailed("the image couldn't be analyzed: \(error)")
         }
-        return Self.reportResponse(report, kind: kind)
+        let analysisID = UUID()
+        do {
+            try context.persist(id: analysisID, upload: url, report: report)
+        } catch {
+            request.logger.report(error: error)
+            throw APIError(status: .internalServerError, code: "persistence_failed", message: "\(error)")
+        }
+        let response = Self.reportResponse(report, kind: kind)
+        if context.persistence != nil {
+            // Where in the persistence directory this report was kept.
+            response.headers.add(name: "X-ForensicLens-Persisted-ID", value: analysisID.uuidString.lowercased())
+        }
+        return response
     }
 
     // MARK: - Shared with the asynchronous endpoints

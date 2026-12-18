@@ -71,12 +71,15 @@ struct JobsController: Sendable {
             throw error
         }
 
-        let pipeline = context.pipeline
+        let context = context
         let record: JobRecord<AnalysisResult>
         do {
-            record = try await context.queue.submit {
+            // Kept reports are filed under their job's id.
+            let jobID = UUID()
+            record = try await context.queue.submit(id: jobID) {
                 defer { uploads.remove(url) }
-                let report = try await Blocking.run { try pipeline.analyze(at: url, kind: kind) }
+                let report = try await Blocking.run { try context.pipeline.analyze(at: url, kind: kind) }
+                try context.persist(id: jobID, upload: url, report: report)
                 return AnalysisResult(kind: kind, report: report)
             }
         } catch JobQueueError.queueFull(let capacity) {

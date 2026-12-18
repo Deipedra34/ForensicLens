@@ -27,7 +27,7 @@ public enum ForensicLensServer {
 
         let pipeline = try AnalysisPipeline.load(configPath: configuration.configPath, environment: environment)
         let uploads = try UploadStore(parent: configuration.workDirectory)
-        let context = ServerContext(configuration: configuration, pipeline: pipeline, uploads: uploads)
+        let context = try ServerContext(configuration: configuration, pipeline: pipeline, uploads: uploads)
 
         let api: any RoutesBuilder = configuration.apiKey.map { app.grouped(APIKeyMiddleware(key: $0)) } ?? app
         AnalyzeController(context: context).register(on: api)

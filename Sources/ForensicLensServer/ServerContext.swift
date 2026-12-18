@@ -8,12 +8,25 @@ final class ServerContext: Sendable {
     let uploads: UploadStore
     let queue: JobQueue<AnalysisResult>
     let jobKinds = JobKinds()
+    /// Set only when `--persist-dir` asked for uploads and reports to be kept.
+    let persistence: ReportPersistence?
 
-    init(configuration: ServerConfiguration, pipeline: AnalysisPipeline, uploads: UploadStore) {
+    init(configuration: ServerConfiguration, pipeline: AnalysisPipeline, uploads: UploadStore) throws {
         self.configuration = configuration
         self.pipeline = pipeline
         self.uploads = uploads
+        persistence = try configuration.persistDirectory.map { try ReportPersistence(directory: $0) }
         queue = JobQueue(workerCount: configuration.workers, capacity: configuration.queueCapacity)
+    }
+
+    /// Keeps the upload and report under `id` if persistence is on.
+    func persist(id: UUID, upload: URL, report: Data) throws {
+        guard let persistence else { return }
+        do {
+            try persistence.save(id: id, upload: upload, report: report)
+        } catch {
+            throw PersistenceError(underlying: error)
+        }
     }
 
     /// Forgets every job that finished more than `reportTTL` seconds
