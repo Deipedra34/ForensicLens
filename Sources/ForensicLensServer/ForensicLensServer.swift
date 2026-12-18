@@ -11,6 +11,11 @@ public enum ForensicLensServer {
         app.http.server.configuration.hostname = configuration.host
         app.http.server.configuration.port = configuration.port
 
+        // Only the server's own error middleware: every error response,
+        // Vapor's included, gets the same JSON shape.
+        app.middleware = Middlewares()
+        app.middleware.use(APIErrorMiddleware())
+
         app.get("health") { _ async -> HealthResponse in
             HealthResponse(status: "ok", version: ForensicLensVersion.current)
         }
