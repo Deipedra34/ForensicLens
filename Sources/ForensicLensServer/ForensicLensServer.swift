@@ -32,6 +32,42 @@ public enum ForensicLensServer {
         let api: any RoutesBuilder = configuration.apiKey.map { app.grouped(APIKeyMiddleware(key: $0)) } ?? app
         AnalyzeController(context: context).register(on: api)
         JobsController(context: context).register(on: api)
+
+        app.lifecycle.use(Housekeeping(context: context))
+    }
+}
+
+/// Runs for as long as the server does: expires finished jobs on a timer,
+/// and on shutdown deletes the upload directory with anything still in it
+/// (uploads of jobs that were queued or running).
+final class Housekeeping: LifecycleHandler, @unchecked Sendable {
+    let context: ServerContext
+    private let lock = NSLock()
+    private var task: Task<Void, Never>?
+
+    init(context: ServerContext) {
+        self.context = context
+    }
+
+    func didBootAsync(_ application: Application) async throws {
+        let context = context
+        let interval = UInt64(context.purgeInterval * 1_000_000_000)
+        let task = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: interval)
+                await context.purgeExpiredJobs()
+            }
+        }
+        lock.withLock { self.task = task }
+    }
+
+    func shutdownAsync(_ application: Application) async {
+        let task = lock.withLock {
+            defer { self.task = nil }
+            return self.task
+        }
+        task?.cancel()
+        context.uploads.removeAll()
     }
 }
 

@@ -15,6 +15,22 @@ final class ServerContext: Sendable {
         self.uploads = uploads
         queue = JobQueue(workerCount: configuration.workers, capacity: configuration.queueCapacity)
     }
+
+    /// Forgets every job that finished more than `reportTTL` seconds
+    /// before `now`, with its report, and returns their ids.
+    @discardableResult
+    func purgeExpiredJobs(now: Date = Date()) async -> [UUID] {
+        let expired = await queue.purge(finishedBefore: now.addingTimeInterval(-configuration.reportTTL))
+        await jobKinds.remove(expired)
+        return expired
+    }
+
+    /// How often expired jobs are looked for: often enough that a report
+    /// outlives its TTL by at most 30 seconds (or by its TTL, when that's
+    /// shorter).
+    var purgeInterval: TimeInterval {
+        min(configuration.reportTTL, 30)
+    }
 }
 
 /// A finished asynchronous job's output.
