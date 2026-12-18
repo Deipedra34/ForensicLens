@@ -1,5 +1,6 @@
 import Foundation
 import ForensicLens
+import JobQueue
 import Vapor
 
 /// Sets up a Vapor application as the ForensicLens REST API server.
@@ -21,19 +22,22 @@ public enum ForensicLensServer {
 
         // The health check stays open, so a container healthcheck or load
         // balancer needs no key; it reveals nothing beyond the version.
+        let context = try await makeContext(configuration: configuration, environment: environment)
         app.get("health") { _ async -> HealthResponse in
-            HealthResponse(status: "ok", version: ForensicLensVersion.current)
+            HealthResponse(status: "ok", version: ForensicLensVersion.current, queue: await context.queue.statistics())
         }
-
-        let pipeline = try AnalysisPipeline.load(configPath: configuration.configPath, environment: environment)
-        let uploads = try UploadStore(parent: configuration.workDirectory)
-        let context = try ServerContext(configuration: configuration, pipeline: pipeline, uploads: uploads)
 
         let api: any RoutesBuilder = configuration.apiKey.map { app.grouped(APIKeyMiddleware(key: $0)) } ?? app
         AnalyzeController(context: context).register(on: api)
         JobsController(context: context).register(on: api)
 
         app.lifecycle.use(Housekeeping(context: context))
+    }
+
+    private static func makeContext(configuration: ServerConfiguration, environment: [String: String]) async throws -> ServerContext {
+        let pipeline = try AnalysisPipeline.load(configPath: configuration.configPath, environment: environment)
+        let uploads = try UploadStore(parent: configuration.workDirectory)
+        return try ServerContext(configuration: configuration, pipeline: pipeline, uploads: uploads)
     }
 }
 
@@ -75,4 +79,6 @@ final class Housekeeping: LifecycleHandler, @unchecked Sendable {
 struct HealthResponse: Content {
     var status: String
     var version: String
+    /// How busy the job queue is, so a caller can back off before it's full.
+    var queue: JobQueueStatistics
 }
