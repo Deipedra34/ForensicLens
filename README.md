@@ -990,6 +990,58 @@ Until that step is part of `verify-report`, a timestamp counts as verified only 
 
 Hashing and signing are the one place in ForensicLens where a dependency is clearly the right call. Hand-written cryptography is easy to get subtly wrong, and wrong signatures don't announce themselves. ForensicLens uses [swift-crypto](https://github.com/apple/swift-crypto), Apple's open-source Swift cryptography library, for SHA-256 and Ed25519. It has the same API as CryptoKit: on macOS it uses CryptoKit itself, and on Linux the audited BoringSSL code underneath. Only the `ReportSigning` module (and through it the CLI) depends on it. The `ForensicLens` library, the image analyzers, and the WebAssembly demo still build with nothing but the Swift toolchain. The only code here that isn't from swift-crypto lays bytes out: the key file format and the small DER encoder for timestamp requests. Neither computes anything cryptographic.
 
+## REST API & Docker
+
+`forensiclens-server` serves the same analysis pipeline over HTTP, so another system (a moderation pipeline, an internal review tool, a CI check) can send a file and get a report back without wrapping the CLI. It calls straight into the same `ForensicLensEngine` and video and audio analyzers the CLI uses, so a report from the API is exactly what `forensiclens-cli report <file> --json` prints for the same file and config.
+
+Images are analyzed while the request waits. Video and audio take longer, so they go through a job queue: submit the file, poll the job, fetch the report.
+
+### Running it with Docker
+
+The image bundles the server with FFmpeg (for video and audio) and libheif and libwebp (for HEIF/HEIC and WebP), so every format works out of the box:
+
+```bash
+docker build -t forensiclens-server .
+docker run --rm -p 127.0.0.1:8080:8080 forensiclens-server
+```
+
+Or with the example [`docker-compose.yml`](docker-compose.yml), which also sets an API key:
+
+```bash
+export FORENSICLENS_API_KEY=$(openssl rand -hex 32)
+docker compose up -d
+curl http://127.0.0.1:8080/health
+```
+
+Inside the container the server listens on all interfaces, since a published port can't reach it otherwise. Both examples publish the port on `127.0.0.1` only, so it's still reachable from this machine only. `scripts/docker/smoke-test.sh` builds the image and checks the health endpoint, an image analysis, and a video job through it. CI runs it on every push (`.github/workflows/docker.yml`).
+
+### Running it without Docker
+
+```bash
+swift build -c release --product forensiclens-server
+.build/release/forensiclens-server            # http://127.0.0.1:8080
+.build/release/forensiclens-server --help
+```
+
+Video and audio need FFmpeg installed, as for the CLI (see [Setting up FFmpeg](#setting-up-ffmpeg)). The server builds on macOS and Linux. Its web framework doesn't support Windows, so on Windows `Package.swift` leaves the server out and everything else builds as before.
+
+### Options
+
+Each option can also be set through the environment variable shown. An option on the command line wins over its variable.
+
+| Option | Variable | Default | |
+|---|---|---|---|
+| `--host` | `FORENSICLENS_HOST` | `127.0.0.1` | Address to listen on. |
+| `--port` | `FORENSICLENS_PORT` | `8080` | |
+| `--api-key-file` | `FORENSICLENS_API_KEY_FILE` | none | File holding the API key. `FORENSICLENS_API_KEY` sets the key directly. |
+| `--workers` | `FORENSICLENS_WORKERS` | `2` | Asynchronous jobs analyzed at once. |
+| `--queue-capacity` | `FORENSICLENS_QUEUE_CAPACITY` | `16` | Jobs that may wait for a worker; beyond that, new jobs get 503. |
+| `--report-ttl` | `FORENSICLENS_REPORT_TTL` | `900` | Seconds a finished job's status and report stay available. |
+| `--max-upload-mb` | `FORENSICLENS_MAX_UPLOAD_MB` | `256` | Largest upload accepted, in MiB. Uploads are held in memory while they arrive. |
+| `--work-dir` | `FORENSICLENS_WORK_DIR` | a new temporary directory | Where uploads are kept while they're analyzed. |
+| `--persist-dir` | `FORENSICLENS_PERSIST_DIR` | off | Keep every upload and report here. |
+| `--config` | `FORENSICLENS_CONFIG` | `forensiclens.yaml` | The analysis config, as for the CLI. Defaults if missing. |
+
 ## Web Demo
 
 `web/` is a static page that runs the full analysis pipeline in the browser: every analyzer the CLI runs, from ELA and EXIF/metadata through the AI-generated image check and the noise-level check. It uses the same `ForensicLensEngine` and analyzers as the CLI, compiled to WebAssembly. Pick or drag in an image to get the overall suspicion score, a "What this means" card with the calibrated confidence and the plain-language explanation (with the check-by-check walkthrough behind a disclosure), each analyzer's score, summary, and indicators, and the flagged regions drawn over the image (one toggleable color per analyzer, as in the HTML report). A "Try a sample" button loads a bundled copy-move forgery.
