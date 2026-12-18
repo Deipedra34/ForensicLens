@@ -28,6 +28,7 @@ public actor JobQueue<Output: Sendable> {
     private var records: [UUID: JobRecord<Output>] = [:]
     private var waiting: [(id: UUID, work: Work)] = []
     private var runningCount = 0
+    private var finishWaiters: [UUID: [CheckedContinuation<JobRecord<Output>?, Never>]] = [:]
 
     /// - Parameters:
     ///   - workerCount: How many jobs may run at once (at least 1).
@@ -60,6 +61,26 @@ public actor JobQueue<Output: Sendable> {
     /// know (never submitted, or purged).
     public func record(for id: UUID) -> JobRecord<Output>? {
         records[id]
+    }
+
+    /// Waits until the job has finished and returns its final record, or
+    /// `nil` at once for an id the queue doesn't know.
+    public func waitUntilFinished(_ id: UUID) async -> JobRecord<Output>? {
+        guard let record = records[id] else { return nil }
+        if record.status.isFinished { return record }
+        return await withCheckedContinuation { continuation in
+            finishWaiters[id, default: []].append(continuation)
+        }
+    }
+
+    /// How many jobs are waiting, running, and finished (but not yet purged).
+    public func statistics() -> JobQueueStatistics {
+        var finished = 0
+        for record in records.values where record.status.isFinished {
+            finished += 1
+        }
+        return JobQueueStatistics(queued: waiting.count, running: runningCount, finished: finished,
+                                  workerCount: workerCount, capacity: capacity)
     }
 
     /// Hands waiting jobs to free workers, oldest first.
@@ -103,6 +124,26 @@ public actor JobQueue<Output: Sendable> {
             }
             records[id] = record
         }
+        for waiter in finishWaiters.removeValue(forKey: id) ?? [] {
+            waiter.resume(returning: records[id])
+        }
         startWaitingJobs()
+    }
+}
+
+/// A count of the queue's jobs by status, plus its limits.
+public struct JobQueueStatistics: Sendable, Equatable, Codable {
+    public var queued: Int
+    public var running: Int
+    public var finished: Int
+    public var workerCount: Int
+    public var capacity: Int
+
+    public init(queued: Int, running: Int, finished: Int, workerCount: Int, capacity: Int) {
+        self.queued = queued
+        self.running = running
+        self.finished = finished
+        self.workerCount = workerCount
+        self.capacity = capacity
     }
 }
