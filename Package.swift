@@ -250,6 +250,11 @@ let package = Package(
             name: "ForensicLensTests",
             dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "AudioForensics", "ReportSigning", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
             path: "Tests/ForensicLensTests"
+        ),
+        .testTarget(
+            name: "JobQueueTests",
+            dependencies: ["JobQueue"],
+            path: "Tests/JobQueueTests"
         )
     ]
 )
