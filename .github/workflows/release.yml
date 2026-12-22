@@ -19,6 +19,13 @@ name: Release assets
 # Runs on every pushed v* tag. For a tag pushed before this workflow
 # existed, run it by hand with that tag (Actions > Release assets > Run
 # workflow); it checks out and builds the tag itself, not main.
+#
+# A tag whose own source no longer builds with today's toolchains can be
+# built from another ref with the fix applied (the "source" input), and the
+# archives still go to the tag's release. v2.2.0 and v2.3.0 are built that
+# way: their DaubechiesWavelet.highPass, a one-line map that v2.4.0
+# rewrote as a loop for the same reason, is too slow for the macOS
+# compiler to type-check.
 on:
   push:
     tags: ["v*"]
@@ -27,6 +34,10 @@ on:
       tag:
         description: "Existing tag to build, e.g. v3.4.0"
         required: true
+      source:
+        description: "Ref to build instead of the tag itself (optional)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -51,7 +62,7 @@ jobs:
       - name: Check out the tag
         uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ inputs.source || env.TAG }}
 
       # Same toolchain and workarounds as tests.yml; see the notes there.
       - name: Set up Swift toolchain (Linux)
