@@ -188,6 +188,12 @@ public protocol Analyzer: Sendable {
     func analyze(_ image: ImageData, config: ForensicLensConfig) throws -> AnalyzerFinding
 }
 
+/// An analyzer that always examines the whole image, even when a large image
+/// is split into tiles for the others: one call per image, not one per tile.
+/// Analyzers that run outside ForensicLens (plugins) use it, since a call
+/// per tile would multiply their cost and split up what they see.
+public protocol WholeImageAnalyzer: Analyzer {}
+
 extension Double {
     /// Clamps a raw score into the 0...100 range every `AnalyzerFinding`
     /// and the combined report score are expressed in.

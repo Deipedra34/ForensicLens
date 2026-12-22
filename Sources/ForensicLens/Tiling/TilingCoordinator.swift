@@ -99,7 +99,7 @@ enum TilingCoordinator {
     /// merged per-tile findings -- see that type's doc comment. Every other
     /// analyzer goes through `SpatialTileMerger`.
     static func run(_ analyzer: any Analyzer, image: ImageData, tiles: [Tile]?, config: ForensicLensConfig) throws -> AnalyzerFinding {
-        guard let tiles else {
+        guard let tiles, !(analyzer is any WholeImageAnalyzer) else {
             return try analyzer.analyze(image, config: config)
         }
 
