@@ -49,10 +49,15 @@ public struct BatchFileAnalyzer: Sendable {
     /// until the end of the run just to render reports afterwards.
     public var htmlReports: BatchHTMLReportOptions?
 
-    public init(engine: ForensicLensEngine, tiling: TilingOverride = .none, htmlReports: BatchHTMLReportOptions? = nil) {
+    /// If set, only these analyzers run on each file (`batch --disable`
+    /// leaves the rest); `nil` runs every enabled analyzer.
+    public var only: Set<String>?
+
+    public init(engine: ForensicLensEngine, tiling: TilingOverride = .none, htmlReports: BatchHTMLReportOptions? = nil, only: Set<String>? = nil) {
         self.engine = engine
         self.tiling = tiling
         self.htmlReports = htmlReports
+        self.only = only
     }
 
     public func analyze(filePath: String) -> BatchAnalysisResult {
@@ -61,7 +66,7 @@ public struct BatchFileAnalyzer: Sendable {
         }
         do {
             let image = try ImageData.load([UInt8](data))
-            let report = engine.run(on: image, tiling: tiling)
+            let report = engine.run(on: image, only: only, tiling: tiling)
             var result = BatchAnalysisResult(filePath: filePath, outcome: .analyzed(report))
             if let htmlReports, htmlReports.shouldGenerate(for: report) {
                 result.htmlReport = htmlReports.writeReport(report, image: image, sourcePath: filePath)

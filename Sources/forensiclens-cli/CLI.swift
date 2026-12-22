@@ -72,18 +72,19 @@ enum CLI {
 
         do {
             let config = try applyingNarrativeOption(parsed, to: applyingReferenceOption(parsed, to: applyingFeatureMatchingFlag(parsed, to: ConfigLoader.load(contentsOfFile: configPath))))
-            let plugins = try loadPlugins(parsed, config: config)
+            let disabled = try disabledDetectors(parsed)
+            let plugins = try loadPlugins(parsed, config: config, disabled: disabled)
 
-            let only: Set<String>?
+            let requested: Set<String>?
             switch command {
             case "report":
-                only = nil
+                requested = nil
             case "ela", "metadata", "clone", "doublecompression", "prnu", "cfa", "jpegghost", "thumbnail", "aigenerated", "noiselevel":
-                only = [command]
+                requested = [command]
             case GOPFinding.analyzerID, CrossFramePRNUFinding.analyzerID:
-                only = [command]
+                requested = [command]
             case AudioFindings.spliceID, AudioFindings.codecID, AudioFindings.noiseID:
-                only = [command]
+                requested = [command]
             default:
                 // A plugin detector's identifier runs just that detector.
                 guard let detector = plugins.detectors.first(where: { $0.identifier == command }) else {
@@ -91,12 +92,13 @@ enum CLI {
                     printUsage()
                     return 1
                 }
-                guard detector.enabled else {
-                    eprint("Error: \(command) (plugin \(detector.plugin.name)) is disabled for this run (plugins.disabled or --disable).")
+                guard detector.enabled || disabled.contains(command) else {
+                    eprint("Error: \(command) (plugin \(detector.plugin.name)) is disabled for this run (plugins.disabled).")
                     return 1
                 }
-                only = [command]
+                requested = [command]
             }
+            let only = try applyingDisabled(disabled, to: requested, plugins: plugins)
             let pluginDetector = plugins.detectors.first { $0.identifier == command }
 
             // A video container (recognized from the file's leading bytes,
@@ -352,9 +354,12 @@ enum CLI {
 
         let config: ForensicLensConfig
         let plugins: PluginSet
+        let batchOnly: Set<String>?
         do {
             config = try applyingNarrativeOption(parsed, to: applyingReferenceOption(parsed, to: applyingFeatureMatchingFlag(parsed, to: ConfigLoader.load(contentsOfFile: configPath))))
-            plugins = try loadPlugins(parsed, config: config)
+            let disabled = try disabledDetectors(parsed)
+            plugins = try loadPlugins(parsed, config: config, disabled: disabled)
+            batchOnly = try applyingDisabled(disabled, to: nil, plugins: plugins)
         } catch {
             eprint("Error: \(error)")
             return 1
@@ -400,14 +405,14 @@ enum CLI {
         // concurrent analysis in the batch.
         let prnuReference: PRNUReferenceFingerprint?
         do {
-            prnuReference = try loadPRNUReference(for: config, running: nil)
+            prnuReference = try loadPRNUReference(for: config, running: batchOnly)
         } catch {
             eprint("Error: \(error)")
             return 1
         }
 
         let engine = ForensicLensEngine(config: config, prnuReference: prnuReference, additionalAnalyzers: plugins.imageAnalyzers(), catalog: plugins.imageCatalog)
-        let analyzer = BatchFileAnalyzer(engine: engine, tiling: tilingOverride, htmlReports: htmlReports)
+        let analyzer = BatchFileAnalyzer(engine: engine, tiling: tilingOverride, htmlReports: htmlReports, only: batchOnly)
         let results = await BatchRunner.run(files: files, analyzer: analyzer, maxConcurrency: maxConcurrency, onFileComplete: BatchRunner.logProgressToStandardError)
 
         if let htmlReports {
@@ -898,6 +903,8 @@ enum CLIError: Error, CustomStringConvertible {
     case timestampNeedsSigning
     case invalidTimestampURL(String)
     case conflictingPluginOptions
+    case unknownDetector(String)
+    case disabledCommand(String)
 
     var description: String {
         switch self {
@@ -931,6 +938,10 @@ enum CLIError: Error, CustomStringConvertible {
             return "--timestamp-url must be an http:// or https:// URL of an RFC 3161 timestamp authority, got \"\(value)\"."
         case .conflictingPluginOptions:
             return "--plugins and --no-plugins cannot be combined."
+        case .unknownDetector(let identifier):
+            return "--disable: there's no detector \"\(identifier)\"; run `forensiclens-cli detectors` to list them."
+        case .disabledCommand(let identifier):
+            return "\(identifier) is both the command and listed in --disable."
         }
     }
 }
