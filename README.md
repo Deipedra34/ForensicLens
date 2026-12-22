@@ -166,6 +166,7 @@ Above a configurable size threshold, `ForensicLensEngine` routes an image throug
 | Video files: image checks on sampled frames, encoding-structure and cross-frame sensor-noise checks, timeline report | Yes, with FFmpeg installed (run as separate processes; see [Video Forensics](#video-forensics)) |
 | Audio files and video soundtracks: waveform splice, codec re-encoding, and background-noise checks on the same timeline | Yes, with FFmpeg installed (the same decode path; see [Audio Forensics](#audio-forensics)) |
 | Signed chain-of-custody records for reports (Ed25519, optional RFC 3161 timestamps) | Yes, see [Chain of Custody & Report Signing](#chain-of-custody--report-signing) |
+| Third-party detector plugins: versioned API, manifest validated before loading, per-plugin timeout, crash isolation | Yes, on macOS and Linux; see [Plugin API](#plugin-api). Not sandboxed: install only plugins you trust |
 | Third-party dependencies | None for the image library; the CLI's report signing uses swift-crypto. libheif, libwebp, and FFmpeg are optional at run time |
 
 ### HTML visual report
@@ -1229,6 +1230,22 @@ plugins:
   timeout: 30                       # seconds per call, 1-3600
   isolation: process                # or in-process
 ```
+
+### Limitations
+
+- **No sandboxing.** A plugin is native code running with ForensicLens's own privileges. It can read and write your files, use the network, and start programs, including from the helper process. Install plugins only from sources you trust, as you would any other program. Process isolation protects ForensicLens from a plugin's crashes and hangs, not from what its code deliberately does.
+- **The timeout guards against hangs, not harm.** It bounds how long a call takes, not what the call does in that time. With `in-process` isolation a timed-out call is abandoned rather than stopped, and its thread keeps running until it returns.
+- **Calibration is the plugin author's claim.** The reliability, evidence family and score ceiling in a manifest feed the confidence score as declared. ForensicLens can't verify them. `forensiclens-cli detectors` and each report's technical appendix show where every detector came from.
+- **API versioning isn't a guarantee against every change.** The plugin API version covers the boundary: the function table, the request and response encoding, and the meaning of `PluginInput` and `PluginFinding`. A plugin built for an unsupported version is refused, not loaded. But a major internal refactor can still change something a plugin relies on implicitly, such as which metadata keys are set or how frames are sampled, and plugins may then need an update.
+- **A process per call.** Process isolation starts the helper for every call. That's cheap next to analyzing an image, but noticeable for many tiny inputs.
+- **Platforms.** Plugins load on macOS and Linux. Windows is not supported, and the WebAssembly demo can't load native code.
+- **Same toolchain.** Build a plugin with the same Swift compiler as the ForensicLens it runs in. The boundary is plain C, but each plugin links its own copy of the Swift runtime libraries.
+
+### Why `dlopen`, and not SwiftPM plugins
+
+SwiftPM's "plugins" are build tools and commands that run while a package is built. They can't add code to an already-built program, and compiling detectors in through SwiftPM would mean rebuilding ForensicLens for every plugin. Loading Swift code at run time and calling it with Swift types doesn't work either. ForensicLens's types aren't compiled for a stable ABI, and a module duplicated in a plugin would get its own, incompatible copies of every type.
+
+So the boundary is plain C. A plugin exports one `@_cdecl` function, `forensiclens_plugin_v1`, which returns a versioned table of C function pointers. Inputs and findings cross as bytes: JSON for structure, raw pixels or samples alongside. ForensicLens loads the library with `dlopen`, which behaves the same on macOS and Linux. The manifest is checked before loading, the API version is checked against both the manifest and the library, and calls run in a separate process. Together these turn a broken or mismatched plugin into a log line rather than a crash. Libraries are never unloaded, since unloading Swift code isn't safe. [Writing a ForensicLens Plugin](docs/writing-a-plugin.md#14-why-a-shared-library-and-not-a-swiftpm-plugin) has more on this.
 
 ## Web Demo
 
