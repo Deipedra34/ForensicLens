@@ -86,20 +86,12 @@ final class PluginManifestTests: XCTestCase {
     // MARK: - Malformed
 
     func testMalformedManifestsAreRejected() throws {
-        assertRejected(Data("not json".utf8), .malformed("\(try errorText(Data("not json".utf8)))"))
+        assertRejected(Data("not json".utf8), .malformed("the file isn't JSON"))
+        assertRejected(Data("{\"manifestVersion\": 1,".utf8), .malformed("the file isn't JSON"))
+        assertRejected(try manifest { $0["name"] = NSNull() }, .malformed("name is null"))
         assertRejected(try manifest { $0["name"] = nil }, .malformed("the required field \"name\" is missing"))
         assertRejected(try manifest { $0["apiVersion"] = "one" }, .malformed("apiVersion has the wrong type"))
         assertRejected(try detector { $0["inputs"] = "image" }, .malformed("detectors[0].inputs has the wrong type"))
-    }
-
-    /// Whatever the JSON decoder says about `data`, for the one case whose wording is the decoder's.
-    private func errorText(_ data: Data) throws -> String {
-        do {
-            _ = try JSONDecoder().decode(PluginManifest.self, from: data)
-            return ""
-        } catch {
-            return "\(error)"
-        }
     }
 
     // MARK: - Versions

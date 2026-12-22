@@ -68,6 +68,12 @@ public enum PluginManifestValidator {
             throw PluginManifestError.malformed("the required field \"\(key.stringValue)\" is missing")
         } catch let DecodingError.typeMismatch(_, context) {
             throw PluginManifestError.malformed("\(path(context)) has the wrong type")
+        } catch let DecodingError.valueNotFound(_, context) {
+            throw PluginManifestError.malformed("\(path(context)) is null")
+        } catch let DecodingError.dataCorrupted(context) {
+            // Not the decoder's own description: on macOS it embeds the whole
+            // underlying NSError, which is noisy and differs from Linux's.
+            throw PluginManifestError.malformed(context.codingPath.isEmpty ? "the file isn't JSON" : "\(path(context)) has an invalid value")
         } catch {
             throw PluginManifestError.malformed("\(error)")
         }
