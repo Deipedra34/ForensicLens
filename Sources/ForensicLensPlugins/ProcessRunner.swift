@@ -55,8 +55,9 @@ public struct ProcessRunner: PluginRunner {
         }
     }
 
-    /// The detectors `library` provides, asked of it in a helper process.
-    public static func describe(hostExecutable: URL, library: URL, timeout: TimeInterval) throws -> [PluginWire.DetectorDescription] {
+    /// What `library` says it is -- its API version and detectors -- asked
+    /// of it in a helper process.
+    public static func describe(hostExecutable: URL, library: URL, timeout: TimeInterval) throws -> PluginDescription {
         ignoreBrokenPipes()
         switch execute(hostExecutable, arguments: ["--describe", library.path], input: nil, timeout: timeout) {
         case .timedOut:
@@ -68,7 +69,11 @@ public struct ProcessRunner: PluginRunner {
                 let reason = signaled ? "it crashed while loading (signal \(status))" : (errors.isEmpty ? "status \(status)" : errors)
                 throw PluginLoadError.libraryUnloadable(reason)
             }
-            return try PluginWire.decodeDescriptions([UInt8](output))
+            do {
+                return try JSONDecoder().decode(PluginDescription.self, from: output)
+            } catch {
+                throw PluginLoadError.detectorsMismatch("the library's description isn't readable (\(error))")
+            }
         }
     }
 

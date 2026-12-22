@@ -8,7 +8,8 @@ import ForensicLensPlugins
 /// isolation, the default): `forensiclens-plugin-host <library>` reads an
 /// encoded request on standard input, loads the library, runs the request,
 /// and writes the encoded response to standard output. With `--describe`
-/// instead of reading a request, it writes the library's detector list. If
+/// instead of reading a request, it writes the API version the library was
+/// built for and its detector list (a `PluginDescription`). If
 /// the plugin crashes or hangs, only this process is lost: ForensicLens
 /// sees it die, or kills it at the timeout, and carries on.
 ///
@@ -30,8 +31,8 @@ struct PluginHost {
 
         if arguments.first == "--describe" {
             do {
-                let descriptions = try plugin.describe()
-                let data = try JSONEncoder().encode(descriptions)
+                let description = PluginDescription(apiVersion: plugin.apiVersion, detectors: try plugin.describe())
+                let data = try JSONEncoder().encode(description)
                 FileHandle.standardOutput.write(data)
             } catch {
                 fail("\(error)", status: 2)
