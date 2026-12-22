@@ -82,10 +82,13 @@ enum VideoFixtures {
             try? FileManager.default.removeItem(at: rawAudio)
         }
         let pixelFormat = first.channels == 1 ? "gray" : "rgb24"
-        let arguments = ["-v", "error", "-nostdin", "-y",
-                         "-f", "rawvideo", "-pix_fmt", pixelFormat, "-s", "\(first.width)x\(first.height)", "-r", String(fps), "-i", rawVideo.path,
-                         "-f", "f32le", "-ar", String(sampleRate), "-ac", "1", "-i", rawAudio.path,
-                         "-map", "0:v", "-map", "1:a"] + videoCodec + audioCodec + [output.path]
+        var arguments: [String] = ["-v", "error", "-nostdin", "-y"]
+        arguments += ["-f", "rawvideo", "-pix_fmt", pixelFormat, "-s", "\(first.width)x\(first.height)", "-r", String(fps), "-i", rawVideo.path]
+        arguments += ["-f", "f32le", "-ar", String(sampleRate), "-ac", "1", "-i", rawAudio.path]
+        arguments += ["-map", "0:v", "-map", "1:a"]
+        arguments += videoCodec
+        arguments += audioCodec
+        arguments.append(output.path)
         let result = try FFmpegTools.run(tools.ffmpeg, arguments: arguments)
         guard result.status == 0 else { throw VideoForensicsError.decodeFailed("encoding the fixture failed: \(result.stderr)") }
     }

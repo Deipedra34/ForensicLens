@@ -103,9 +103,17 @@ extension Fixtures {
         let iinf = isoFullBox("iinf", version: 0, bigEndian16(1) + infe)
         func iloc(offset: Int) -> [UInt8] {
             // Version 1: 4-byte offsets and lengths, no base offset, no index.
-            isoFullBox("iloc", version: 1, [0x44, 0x00] + bigEndian16(1)
-                + bigEndian16(1) + bigEndian16(inIdat ? 1 : 0) + bigEndian16(0)
-                + bigEndian16(1) + bigEndian32(offset) + bigEndian32(exifItem.count))
+            // Built up piece by piece: as one `+` chain it's too slow for
+            // some compilers to type-check.
+            var body: [UInt8] = [0x44, 0x00]
+            body += bigEndian16(1) // item count
+            body += bigEndian16(1) // item ID
+            body += bigEndian16(inIdat ? 1 : 0) // construction method
+            body += bigEndian16(0) // data reference index
+            body += bigEndian16(1) // extent count
+            body += bigEndian32(offset)
+            body += bigEndian32(exifItem.count)
+            return isoFullBox("iloc", version: 1, body)
         }
         let idat = inIdat ? isoBox("idat", exifItem) : []
         // The meta box's size doesn't depend on the offset written into iloc.

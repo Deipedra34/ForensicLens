@@ -115,8 +115,11 @@ final class TimelineAggregationTests: XCTestCase {
         XCTAssertEqual(agreement.timeRange.firstFrame, 150)
 
         // cfa 0.7 x 0.7 = 0.49, gop 45/95 x 0.5 = 0.2368: mean 0.3634, boost 0.1817.
-        let expected = 1 - (1 - 0.49) * (1 - 45.0 / 95 * 0.5)
-        XCTAssertEqual(confidence.score, 100 * (1 - (1 - expected) * (1 - 0.5 * (0.49 + 45.0 / 95 * 0.5) / 2)), accuracy: 0.05)
+        let cfa: Double = 0.49
+        let gop: Double = 45.0 / 95 * 0.5
+        let expected: Double = 1 - (1 - cfa) * (1 - gop)
+        let boost: Double = 0.5 * (cfa + gop) / 2
+        XCTAssertEqual(confidence.score, 100 * (1 - (1 - expected) * (1 - boost)), accuracy: 0.05)
 
         let explanation = try XCTUnwrap(report.explanation)
         XCTAssertTrue(explanation.headline.contains("video"), explanation.headline)

@@ -30,12 +30,13 @@ final class NoiseVarianceTests: XCTestCase {
     }
 
     func testResidualCancelsFlatAreasAndLinearGradients() {
-        for content in [
-            { (_: Int, _: Int) in 128.0 },
-            { (x: Int, _: Int) in 10 + 3.5 * Double(x) },
-            { (x: Int, y: Int) in 200 - 2 * Double(x) + 0.75 * Double(y) },
-            { (x: Int, _: Int) in Double(x * x) }, // curved along one axis only
-        ] {
+        let contents: [(Int, Int) -> Double] = [
+            { _, _ in 128.0 },
+            { x, _ in 10 + 3.5 * Double(x) },
+            { x, y in 200 - 2 * Double(x) + 0.75 * Double(y) },
+            { x, _ in Double(x * x) }, // curved along one axis only
+        ]
+        for content in contents {
             let residual = NoiseResidual.highPass(plane(width: 12, height: 12, content))
             XCTAssertTrue(residual.values.allSatisfy { abs($0) < 1e-9 }, "\(residual.values.prefix(4))")
         }
