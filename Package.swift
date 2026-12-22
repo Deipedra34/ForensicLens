@@ -276,7 +276,7 @@ let package = Package(
         // MARK: - Tests
         .testTarget(
             name: "ForensicLensTests",
-            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "AudioForensics", "ReportSigning", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
+            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "AudioForensics", "ReportSigning", "ForensicLensPluginAPI", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
             path: "Tests/ForensicLensTests"
         ),
         .testTarget(
