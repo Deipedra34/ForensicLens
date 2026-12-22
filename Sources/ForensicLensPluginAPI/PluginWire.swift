@@ -95,7 +95,7 @@ public enum PluginWire {
     // MARK: - Responses
 
     /// What a detector returned: its finding, or why it couldn't produce one.
-    public enum Response: Equatable {
+    public enum Response: Equatable, Sendable {
         case finding(PluginFinding)
         case failure(String)
     }
