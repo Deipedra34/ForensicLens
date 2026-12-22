@@ -23,6 +23,12 @@ let package = Package(
             name: "ReportSigning",
             targets: ["ReportSigning"]
         ),
+        // What a plugin depends on to provide detectors. See
+        // docs/writing-a-plugin.md.
+        .library(
+            name: "ForensicLensPluginAPI",
+            targets: ["ForensicLensPluginAPI"]
+        ),
         .executable(
             name: "forensiclens-cli",
             targets: ["forensiclens-cli"]
@@ -132,6 +138,28 @@ let package = Package(
             name: "ReportSigning",
             dependencies: [.product(name: "Crypto", package: "swift-crypto")],
             path: "Sources/ReportSigning"
+        ),
+
+        // MARK: - Plugin API
+        //
+        // The interface third-party detectors are written against. A plugin
+        // is a shared library that exports one C function returning a table
+        // of C function pointers (`CForensicLensPlugin`); everything that
+        // crosses it is bytes -- JSON and raw pixels or samples -- so the
+        // host and a plugin never share Swift types and can be built
+        // separately, by different compilers, without breaking each other.
+        // `ForensicLensPluginAPI` turns Swift `ForensicDetector` values into
+        // that table, and is all a plugin links. It depends on nothing else
+        // in the package.
+        .target(
+            name: "CForensicLensPlugin",
+            path: "Sources/CForensicLensPlugin",
+            publicHeadersPath: "include"
+        ),
+        .target(
+            name: "ForensicLensPluginAPI",
+            dependencies: ["CForensicLensPlugin"],
+            path: "Sources/ForensicLensPluginAPI"
         ),
 
         // MARK: - Video forensics (optional)
