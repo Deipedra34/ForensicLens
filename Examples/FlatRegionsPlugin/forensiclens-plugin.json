@@ -1,0 +1,36 @@
+{
+  "manifestVersion": 1,
+  "identifier": "com.example.flatregions",
+  "name": "Flat Regions (example)",
+  "version": "1.0.0",
+  "author": "ForensicLens examples",
+  "apiVersion": 1,
+  "library": "ExampleFlatRegionsPlugin",
+  "description": "An example plugin: finds untextured blocks in images and video frames, and clipped stretches in audio.",
+  "detectors": [
+    {
+      "id": "example.flatregions",
+      "name": "the flat-region check (example plugin)",
+      "inputs": ["image", "video"],
+      "looksFor": "looks for blocks with no texture at all, which a camera's sensor noise never leaves behind",
+      "flagMeaning": "Part of the image is perfectly uniform, as a solid-color fill, a heavy retouch, or a pasted graphic would be.",
+      "caveat": "Heavily compressed or denoised images, and graphics, can be flat without any editing; blown-out and black areas are ignored, but near-clipped sky can still trip it.",
+      "family": "sensorNoise",
+      "reliability": 0.35,
+      "scoreCeiling": 70,
+      "localizes": true
+    },
+    {
+      "id": "example.clipping",
+      "name": "the clipping check (example plugin)",
+      "inputs": ["audio"],
+      "looksFor": "looks for stretches where the waveform is pinned at full scale",
+      "flagMeaning": "Part of the recording is clipped, which can mark a section recorded or boosted separately.",
+      "caveat": "Loud recordings clip on their own; clipping alone says nothing about editing.",
+      "family": "audioWaveform",
+      "reliability": 0.25,
+      "scoreCeiling": 50,
+      "localizes": true
+    }
+  ]
+}
