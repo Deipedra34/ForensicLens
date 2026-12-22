@@ -22,6 +22,9 @@ RUN swift package resolve
 
 COPY Sources ./Sources
 COPY Tests ./Tests
+# Package.swift declares the example plugin's target, so its sources must be
+# here for the package to load, though the server doesn't use them.
+COPY Examples ./Examples
 # The Swift runtime and Foundation are linked in statically, so the runtime
 # image needs no Swift toolchain.
 RUN swift build -c release --product forensiclens-server --static-swift-stdlib \

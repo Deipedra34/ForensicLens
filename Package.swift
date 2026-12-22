@@ -49,6 +49,14 @@ let package = Package(
             name: "ForensicLensTestPlugin",
             type: .dynamic,
             targets: ["ForensicLensTestPlugin"]
+        ),
+        // The example plugin (Examples/FlatRegionsPlugin), built as the
+        // shared library a plugins directory holds
+        // (`swift build --product ExampleFlatRegionsPlugin`).
+        .library(
+            name: "ExampleFlatRegionsPlugin",
+            type: .dynamic,
+            targets: ["ExampleFlatRegionsPlugin"]
         )
     ],
     dependencies: [
@@ -307,6 +315,17 @@ let package = Package(
             name: "forensiclens-eval",
             dependencies: ["ForensicLens", "ImageDecoding", "BatchProcessing"],
             path: "Sources/forensiclens-eval"
+        ),
+
+        // MARK: - Example plugin
+        //
+        // A complete plugin, outside Sources/ to make clear it isn't part of
+        // ForensicLens: it depends on ForensicLensPluginAPI alone, as a plugin
+        // in its own package would.
+        .target(
+            name: "ExampleFlatRegionsPlugin",
+            dependencies: ["ForensicLensPluginAPI"],
+            path: "Examples/FlatRegionsPlugin/Sources"
         ),
 
         // MARK: - Tests
