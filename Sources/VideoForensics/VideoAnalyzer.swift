@@ -32,14 +32,24 @@ public struct VideoAnalyzer: Sendable {
     public let prnuReference: PRNUReferenceFingerprint?
     /// Settings for the audio track's checks (the `audio:` section).
     public let audioConfig: AudioConfig
+    /// Analyzers run on every sampled frame besides the built-in checks.
+    public let extraFrameAnalyzers: [any Analyzer]
+    /// Checks run on the audio track besides the built-in audio checks.
+    public let extraAudioChecks: [any AudioTrackCheck]
+    /// Calibration profiles and wording for every check that can run.
+    public let catalog: DetectorCatalog
 
     public init(config: ForensicLensConfig, videoConfig: VideoConfig, tools: FFmpegTools, prnuReference: PRNUReferenceFingerprint? = nil,
-                audioConfig: AudioConfig = .default) {
+                audioConfig: AudioConfig = .default, extraFrameAnalyzers: [any Analyzer] = [], extraAudioChecks: [any AudioTrackCheck] = [],
+                catalog: DetectorCatalog = VideoDetectors.catalog) {
         self.config = config
         self.videoConfig = videoConfig
         self.tools = tools
         self.prnuReference = prnuReference
         self.audioConfig = audioConfig
+        self.extraFrameAnalyzers = extraFrameAnalyzers
+        self.extraAudioChecks = extraAudioChecks
+        self.catalog = catalog
     }
 
     /// An analyzer configured from `config`'s `video:` section, with the
@@ -48,14 +58,17 @@ public struct VideoAnalyzer: Sendable {
     /// - Throws: `VideoForensicsError.invalidConfig` for a bad `video:`
     ///   section or when video analysis is turned off, and
     ///   `.ffmpegUnavailable` when the tools can't be found.
-    public static func make(config: ForensicLensConfig, environment: [String: String] = ProcessInfo.processInfo.environment, prnuReference: PRNUReferenceFingerprint? = nil) throws -> VideoAnalyzer {
+    public static func make(config: ForensicLensConfig, environment: [String: String] = ProcessInfo.processInfo.environment, prnuReference: PRNUReferenceFingerprint? = nil,
+                            extraFrameAnalyzers: [any Analyzer] = [], extraAudioChecks: [any AudioTrackCheck] = [],
+                            catalog: DetectorCatalog = VideoDetectors.catalog) throws -> VideoAnalyzer {
         let videoConfig = try VideoConfig.from(config)
         let audioConfig = try AudioConfig.from(config)
         guard videoConfig.enabled else {
             throw VideoForensicsError.invalidConfig("video analysis is turned off (video.enabled: false)")
         }
         let tools = try FFmpegTools.locate(configuredPath: videoConfig.ffmpegPath, environment: environment)
-        return VideoAnalyzer(config: config, videoConfig: videoConfig, tools: tools, prnuReference: prnuReference, audioConfig: audioConfig)
+        return VideoAnalyzer(config: config, videoConfig: videoConfig, tools: tools, prnuReference: prnuReference, audioConfig: audioConfig,
+                             extraFrameAnalyzers: extraFrameAnalyzers, extraAudioChecks: extraAudioChecks, catalog: catalog)
     }
 
     /// Every check identifier a video report can contain, in report order:
@@ -88,7 +101,8 @@ public struct VideoAnalyzer: Sendable {
         let runCrossFrame = videoConfig.crossFramePRNU && wanted(CrossFramePRNUFinding.analyzerID)
         var frameVideoConfig = videoConfig
         frameVideoConfig.frameAnalyzers = videoConfig.frameAnalyzers.filter(wanted)
-        let runner = FrameAnalysisRunner(config: config, videoConfig: frameVideoConfig, metadata: metadata, prnuReference: prnuReference)
+        let runner = FrameAnalysisRunner(config: config, videoConfig: frameVideoConfig, metadata: metadata, prnuReference: prnuReference,
+                                         extraAnalyzers: extraFrameAnalyzers.filter { wanted($0.identifier) })
 
         var findings: [AnalyzerFinding] = []
         var encoding: GOPSummary?
@@ -122,7 +136,7 @@ public struct VideoAnalyzer: Sendable {
 
         var audio: AudioTrackAnalysis?
         var audioSkipped: String?
-        let audioAnalyzer = AudioTrackAnalyzer(tools: tools, config: audioConfig)
+        let audioAnalyzer = AudioTrackAnalyzer(tools: tools, config: audioConfig, extraChecks: extraAudioChecks)
         if !audioAnalyzer.enabledChecks(only: only).isEmpty {
             do {
                 if let audioMetadata = try probe.audioMetadata(of: path) {
@@ -137,7 +151,7 @@ public struct VideoAnalyzer: Sendable {
         }
 
         let scored = SuspicionScorer().score(findings)
-        let explained = ReportExplainer(settings: config.report, catalog: VideoDetectors.catalog, subject: .video)
+        let explained = ReportExplainer(settings: config.report, catalog: catalog, subject: .video)
             .explain(scored, imageSize: ImageSize(width: size.width, height: size.height))
         let sampling = VideoReport.Sampling(
             rule: plan.rule,

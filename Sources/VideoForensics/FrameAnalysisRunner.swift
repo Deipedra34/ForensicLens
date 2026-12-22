@@ -42,19 +42,24 @@ public struct FrameAnalysisRunner: Sendable {
     /// The JPEG-specific checks (see `ImageFormat.jpegAnalysisNotApplicableReason`).
     static let jpegAnalyzers: Set<String> = ["ela", "jpegghost", "doublecompression"]
 
-    public init(config: ForensicLensConfig, videoConfig: VideoConfig, metadata: VideoMetadata, prnuReference: PRNUReferenceFingerprint? = nil) {
+    /// - Parameter extraAnalyzers: Analyzers to run on every frame besides
+    ///   the built-in ones (plugin detectors for video, for one). They always
+    ///   run; `video.frameAnalyzers` only picks among the built-in checks.
+    public init(config: ForensicLensConfig, videoConfig: VideoConfig, metadata: VideoMetadata, prnuReference: PRNUReferenceFingerprint? = nil,
+                extraAnalyzers: [any Analyzer] = []) {
         var frameConfig = config
         // Per-frame reports only feed the video timeline; the narrative is
         // written once, for the whole video.
         frameConfig.report.narrative = false
-        engine = ForensicLensEngine(config: frameConfig, prnuReference: prnuReference)
+        engine = ForensicLensEngine(config: frameConfig, prnuReference: prnuReference, additionalAnalyzers: extraAnalyzers)
+        let extraIDs = Set(extraAnalyzers.map(\.identifier))
 
         var notApplicable: [(analyzerID: String, reason: String)] = []
         for id in VideoConfig.fileLevelAnalyzers.sorted() {
             notApplicable.append((analyzerID: id, reason: "Decoded video frames carry no EXIF metadata or embedded thumbnail; \(id) is not applicable."))
         }
         var run: [String] = []
-        for id in engine.availableAnalyzerIDs where videoConfig.frameAnalyzers.contains(id) {
+        for id in engine.availableAnalyzerIDs where videoConfig.frameAnalyzers.contains(id) || extraIDs.contains(id) {
             if Self.jpegAnalyzers.contains(id), !metadata.isJPEGBased {
                 notApplicable.append((analyzerID: id, reason: "\(metadata.codec) video is compressed with its own block transforms and in-loop filtering, not as JPEG images, so there's no JPEG compression history to analyze; \(id) is not applicable."))
             } else {
