@@ -39,6 +39,17 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
+      # The Intel runner's default Xcode is older than macos-latest's, and
+      # its compiler gives up type-checking some of the tests. Use the
+      # newest release Xcode installed on the image instead.
+      - name: Select the newest Xcode (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -v -i -e beta -e release_candidate -e _rc | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode"
+          swift --version
+
       # libheif and libwebp are loaded at run time, not linked, so building
       # needs neither; the tests need both to exercise the real HEIF/HEIC
       # and WebP decoders. libheif also needs an HEVC decoder (libde265) to
