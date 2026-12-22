@@ -43,10 +43,14 @@ public struct AudioTrackAnalysis: Sendable, Equatable, Codable {
 public struct AudioTrackAnalyzer: Sendable {
     public let tools: FFmpegTools
     public let config: AudioConfig
+    /// Checks to run after the built-in ones, on the same decoded track
+    /// (plugin detectors, for one).
+    public let extraChecks: [any AudioTrackCheck]
 
-    public init(tools: FFmpegTools, config: AudioConfig) {
+    public init(tools: FFmpegTools, config: AudioConfig, extraChecks: [any AudioTrackCheck] = []) {
         self.tools = tools
         self.config = config
+        self.extraChecks = extraChecks
     }
 
     /// The audio checks the config turns on, filtered by `only` when given.
@@ -56,6 +60,7 @@ public struct AudioTrackAnalyzer: Sendable {
         if config.waveformDiscontinuity { ids.append(AudioFindings.spliceID) }
         if config.codecAnalysis { ids.append(AudioFindings.codecID) }
         if config.noiseFloorConsistency { ids.append(AudioFindings.noiseID) }
+        ids += extraChecks.map(\.identifier)
         return ids.filter { only?.contains($0) ?? true }
     }
 
@@ -97,6 +102,9 @@ public struct AudioTrackAnalyzer: Sendable {
             let result = NoiseFloorConsistency.analyze(signal, threshold: config.noiseFloorThreshold)
             noiseFloor = result.notAssessedReason == nil ? result.baseline : nil
             findings.append(AudioFindings.noise(result))
+        }
+        for check in extraChecks where checks.contains(check.identifier) {
+            findings.append(check.analyze(signal, metadata: metadata))
         }
 
         return AudioTrackAnalysis(
