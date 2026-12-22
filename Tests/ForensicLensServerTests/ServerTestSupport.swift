@@ -52,12 +52,32 @@ enum TestFiles {
         return bytes
     }
 
+    // Both headers are built up one piece at a time: written as a single
+X
+    // to type-check.
+
     /// The start of an MP4 file: enough to be recognized as a video, not
     /// enough to be decoded.
-    static let mp4Header: [UInt8] = [0, 0, 0, 0x18] + Array("ftypisom".utf8) + [0, 0, 2, 0] + Array("isommp41".utf8) + [UInt8](repeating: 0, count: 64)
+    static let mp4Header: [UInt8] = {
+        var bytes: [UInt8] = [0, 0, 0, 0x18]
+        bytes += Array("ftypisom".utf8)
+        bytes += [0, 0, 2, 0]
+        bytes += Array("isommp41".utf8)
+        bytes += [UInt8](repeating: 0, count: 64)
+        return bytes
+    }()
 
     /// The start of a WAV file: recognized as audio, not decodable.
-    static let wavHeader: [UInt8] = Array("RIFF".utf8) + [36, 0, 0, 0] + Array("WAVEfmt ".utf8) + [16, 0, 0, 0, 1, 0, 1, 0, 0x44, 0xAC, 0, 0, 0x88, 0x58, 1, 0, 2, 0, 16, 0] + Array("data".utf8) + [0, 0, 0, 0]
+    static let wavHeader: [UInt8] = {
+        let format: [UInt8] = [16, 0, 0, 0, 1, 0, 1, 0, 0x44, 0xAC, 0, 0, 0x88, 0x58, 1, 0, 2, 0, 16, 0]
+        var bytes: [UInt8] = Array("RIFF".utf8)
+        bytes += [36, 0, 0, 0]
+        bytes += Array("WAVEfmt ".utf8)
+        bytes += format
+        bytes += Array("data".utf8)
+        bytes += [0, 0, 0, 0]
+        return bytes
+    }()
 
     /// Files currently in the server's upload directory.
     static func uploadsLeft(in context: ServerContext) -> [String] {
