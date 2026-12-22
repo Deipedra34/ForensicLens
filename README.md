@@ -1106,6 +1106,130 @@ curl -H "X-API-Key: $FORENSICLENS_API_KEY" -F file=@photo.jpg http://127.0.0.1:8
 
 The server is built on [Vapor](https://vapor.codes), a widely used Swift web framework on Apple's SwiftNIO that runs on macOS and Linux, for the same reason signing uses swift-crypto rather than hand-written cryptography. HTTP parsing, keep-alive, request size limits, and multipart decoding are easy to get subtly wrong, and mistakes there are security bugs. It's isolated the same way: only the `ForensicLensServer` target and the `forensiclens-server` executable depend on it. The `ForensicLens` library, the CLI, and the WebAssembly demo don't, and `swift build --product forensiclens-cli` never compiles it. The job queue (`Sources/JobQueue`) has no dependencies at all, and routing (`Sources/ForensicLensServer/Routes`) is kept apart from the code that hands an upload to the analyzers (`Sources/ForensicLensServer/Analysis`), which holds no analysis logic of its own.
 
+## Plugin API
+
+Third-party detectors can be added without changing ForensicLens. A plugin is a shared library (`.dylib` on macOS, `.so` on Linux) with a JSON manifest next to it. It provides one or more detectors. Each detector receives decoded pixels or audio plus metadata, and returns a finding with the same shape as a built-in check's: a score, a summary, and indicators that can point at regions of an image or stretches of a recording. Plugin findings go through the same calibrated confidence, plain-language narrative, HTML overlays and video/audio timeline as the built-in ones. The manifest supplies each detector's wording and calibration.
+
+Without a plugins directory nothing changes. Plugin loading lives in its own module (`ForensicLensPlugins`), which the `ForensicLens` library never depends on.
+
+### Trying the example plugin
+
+[`Examples/FlatRegionsPlugin`](Examples/FlatRegionsPlugin) is a complete plugin with two detectors:
+- `example.flatregions` flags untextured blocks in images and video frames.
+- `example.clipping` flags clipped stretches in audio.
+
+```bash
+swift build -c release --product ExampleFlatRegionsPlugin
+mkdir -p ~/.forensiclens/plugins/flatregions
+cp Examples/FlatRegionsPlugin/forensiclens-plugin.json ~/.forensiclens/plugins/flatregions/
+cp .build/release/libExampleFlatRegionsPlugin.* ~/.forensiclens/plugins/flatregions/
+
+forensiclens-cli detectors                       # built-in checks and plugin detectors
+forensiclens-cli report photo.png                # plugin detectors run alongside the built-in ones
+forensiclens-cli example.flatregions photo.png   # just this detector
+```
+
+Every run that loads plugins logs to stderr what loaded and what was skipped, and why:
+
+```
+Plugin loaded: Flat Regions (example) 1.0.0 by ForensicLens examples -- example.flatregions, example.clipping
+Plugin skipped: broken-plugin: it targets plugin API version 2, but this version of ForensicLens supports 1; the plugin needs an update (or ForensicLens does)
+```
+
+### Writing a detector
+
+A detector is a Swift type conforming to `ForensicDetector`, from the `ForensicLensPluginAPI` library product. The plugin exports one C entry point that registers its detectors:
+
+```swift
+import ForensicLensPluginAPI
+
+struct Overexposure: ForensicDetector {
+    let identifier = "acme.overexposure"
+    let inputKinds: Set<PluginInputKind> = [.image]
+
+    func analyze(_ input: PluginInput) throws -> PluginFinding {
+        guard let pixels = input.pixels else {
+            return .notApplicable(identifier, reason: "No decoded pixels")
+        }
+        // ... examine pixels.luma(x:y:) ...
+        return PluginFinding(analyzerID: identifier, score: 40, summary: "One blown-out region.",
+                             indicators: [PluginIndicator(message: "Clipped highlights.", weight: 40,
+                                                          regions: [PluginRegion(x: 10, y: 10, width: 64, height: 64)])])
+    }
+}
+
+@_cdecl("forensiclens_plugin_v1")
+public func forensiclensPluginV1() -> UnsafeRawPointer {
+    PluginExport.register([Overexposure()])
+}
+```
+
+The manifest, `forensiclens-plugin.json`, declares the following:
+- the plugin's identity: identifier, name, version and author;
+- the plugin API version it targets;
+- the library's base name;
+- for each detector: its identifier (namespaced, like `acme.overexposure`), the inputs it examines, the wording reports use, and its calibration (evidence family, reliability, score ceiling).
+
+[Writing a ForensicLens Plugin](docs/writing-a-plugin.md) covers all of it step by step.
+
+### How plugins are loaded
+
+1. **Discovery.** Plugins are looked for in this order:
+   - `--plugins <dir>`;
+   - `plugins.directory` in `forensiclens.yaml`;
+   - the `FORENSICLENS_PLUGINS` environment variable;
+   - `~/.forensiclens/plugins` if it exists.
+
+   Each subdirectory holding a `forensiclens-plugin.json` is a plugin.
+2. **Validation, before any code is loaded.** The manifest is parsed and checked:
+   - required fields;
+   - identifier syntax;
+   - no clash with a built-in check's identifier;
+   - a supported plugin API version;
+   - a library file that exists inside the plugin's own folder.
+
+   A plugin that fails any of these is skipped with a log line saying why.
+3. **Loading.** The library is loaded with `dlopen` and its `forensiclens_plugin_v1` entry point is looked up. The plugin API version the library was built for, and the detectors it provides, must match the manifest. A library that can't be loaded, lacks the entry point, or disagrees with its manifest is skipped. So is a plugin whose identifier or detectors another plugin already took. ForensicLens never stops because of a plugin.
+
+### Isolation and timeouts
+
+By default (`plugins.isolation: process`), each call runs in a small helper process, `forensiclens-plugin-host`, which is built and installed next to `forensiclens-cli`.
+- **Timeouts.** A call that takes longer than `plugins.timeout` seconds (default 30) is killed. The plugin is then skipped for the rest of the run, and its findings say why.
+- **Crashes.** A plugin that crashes takes down only its helper. ForensicLens reports the crash as that detector's failure and carries on.
+
+`isolation: in-process` calls the plugin directly. It's faster, but it has neither protection. A hung call is abandoned after the timeout (its thread can't be stopped), and a crash takes ForensicLens down with it.
+
+### Where plugin detectors run
+
+| Declared input | Runs on | Results appear in |
+|---|---|---|
+| `image` | every still image, on the whole decoded image (never tile by tile) | findings, confidence, narrative, HTML overlays |
+| `video` | every frame sampled from a video | the frame findings, combined into the video's findings and timeline like the built-in image checks |
+| `audio` | the decoded mono track of an audio file or a video's soundtrack, after the built-in audio checks | findings, confidence, narrative, and the timeline (from its time ranges) |
+
+A plugin finding whose summary says "not applicable" or "not assessed" is counted as such, exactly like a built-in check's. A plugin that fails, times out or crashes is counted as a failed check: neither evidence for manipulation nor against it. Whatever a plugin returns is bounded before it reaches a report:
+- its score and weights are clamped;
+- its text, indicators, regions and time ranges are capped;
+- its identifier is forced to the detector that was asked.
+
+### CLI and configuration
+
+| | |
+|---|---|
+| `forensiclens-cli detectors` | Lists every detector, built-in and plugin, with where it comes from, what it examines, and whether it runs. Plugins that were skipped are listed with the reason. |
+| `forensiclens-cli <detector-id> <file>` | Runs just that detector, as `ela` or `audiosplice` do. |
+| `--disable <ids>` | Comma-separated detectors not to run this time, built-in or plugin. |
+| `--plugins <dir>` / `--no-plugins` | Load plugins from `<dir>` for this run, or none at all. |
+
+```yaml
+plugins:
+  enabled: true
+  directory: ~/forensic-plugins     # empty: $FORENSICLENS_PLUGINS, then ~/.forensiclens/plugins
+  disabled: [example.clipping]      # load, but don't run
+  timeout: 30                       # seconds per call, 1-3600
+  isolation: process                # or in-process
+```
+
 ## Web Demo
 
 `web/` is a static page that runs the full analysis pipeline in the browser: every analyzer the CLI runs, from ELA and EXIF/metadata through the AI-generated image check and the noise-level check. It uses the same `ForensicLensEngine` and analyzers as the CLI, compiled to WebAssembly. Pick or drag in an image to get the overall suspicion score, a "What this means" card with the calibrated confidence and the plain-language explanation (with the check-by-check walkthrough behind a disclosure), each analyzer's score, summary, and indicators, and the flagged regions drawn over the image (one toggleable color per analyzer, as in the HTML report). A "Try a sample" button loads a bundled copy-move forgery.
