@@ -702,6 +702,7 @@ enum CLI {
           forensiclens-cli <command> <video-path> [--json] [--config <path>] [video options]
           forensiclens-cli batch <directory|file>... [options]
           forensiclens-cli formats
+          forensiclens-cli detectors [--plugins <dir>] [--disable <ids>]
           forensiclens-cli generate-keypair <path-prefix>
           forensiclens-cli verify-report <report> --public-key <file> [--input <file>]
 
@@ -733,10 +734,15 @@ enum CLI {
           audiocodec          Audio: look for stretches encoded at another
                                bandwidth or bitrate, and earlier encodes.
           audionoise          Audio: check that the background noise stays the same.
+          <plugin detector>   Run only that plugin detector (e.g. example.flatregions);
+                               `detectors` lists the identifiers.
           batch               Scan directories and/or image files and print one summary report.
           formats             List the image formats this build handles, and whether the
                                libheif/libwebp libraries for HEIF/HEIC and WebP were found;
                                then the video and audio formats, and whether ffmpeg was found.
+          detectors           List every detector: the built-in checks and those loaded
+                               plugins provide, with what each examines and whether it
+                               runs. Plugins that couldn't load are listed with the reason.
           generate-keypair    Create an Ed25519 keypair for signing reports:
                                <prefix>.key (private: keep it secret) and <prefix>.pub.
           verify-report       Check a signed report against its custody record,
@@ -778,6 +784,18 @@ enum CLI {
                             every check), or off (only the calibrated
                             confidence and technical details). Overrides
                             report.narrative / report.narrativeVerbosity.
+
+        PLUGINS (any command that analyzes files, and detectors):
+          --plugins <dir>  Load plugins from <dir> for this run. Overrides
+                            plugins.directory; without either, plugins come from
+                            $FORENSICLENS_PLUGINS or ~/.forensiclens/plugins, if set
+                            or present. What loaded, and what was skipped and why,
+                            is logged to stderr.
+          --no-plugins     Run with the built-in checks only.
+          --disable <ids>  Comma-separated detectors not to run this time, built-in
+                            or plugin (e.g. --disable prnu,example.clipping).
+          Plugins run with ForensicLens's own privileges and aren't sandboxed: install
+          only plugins you trust. See docs/writing-a-plugin.md.
 
         SIGNING (any image, video, or audio report):
           --output <file>  Write the report to <file> instead of printing it.
@@ -895,6 +913,9 @@ enum CLI {
           forensiclens-cli batch photos/ --html-report-dir reports/ --html-report-threshold 45
           forensiclens-cli batch new-1.jpg new-2.png --fail-threshold 70
           forensiclens-cli formats
+          forensiclens-cli detectors --plugins ~/my-plugins
+          forensiclens-cli report photo.bmp --plugins ~/my-plugins --disable cfa
+          forensiclens-cli example.flatregions photo.bmp --plugins ~/my-plugins
           forensiclens-cli report clip.mp4
           forensiclens-cli report clip.mov --sample-every 0.5 --max-frames 40
           forensiclens-cli gop clip.mp4 --json
