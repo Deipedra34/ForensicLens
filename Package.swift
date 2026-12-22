@@ -36,6 +36,12 @@ let package = Package(
         .executable(
             name: "forensiclens-eval",
             targets: ["forensiclens-eval"]
+        ),
+        // Runs plugin calls in a process of their own; installed next to
+        // forensiclens-cli.
+        .executable(
+            name: "forensiclens-plugin-host",
+            targets: ["forensiclens-plugin-host"]
         )
     ],
     dependencies: [
@@ -177,6 +183,14 @@ let package = Package(
             ]
         ),
 
+        // One plugin call in its own process, so a plugin that crashes or
+        // hangs takes down only this helper (see `PluginsConfig.Isolation`).
+        .executableTarget(
+            name: "forensiclens-plugin-host",
+            dependencies: ["ForensicLensPlugins", "ForensicLensPluginAPI"],
+            path: "Sources/forensiclens-plugin-host"
+        ),
+
         // MARK: - Video forensics (optional)
         //
         // Samples frames from a video and runs the image analyzers on them,
@@ -291,7 +305,7 @@ let package = Package(
         // MARK: - Tests
         .testTarget(
             name: "ForensicLensTests",
-            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "AudioForensics", "ReportSigning", "ForensicLensPluginAPI", "CForensicLensPlugin", "ForensicLensPlugins", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
+            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "AudioForensics", "ReportSigning", "ForensicLensPluginAPI", "CForensicLensPlugin", "ForensicLensPlugins", "forensiclens-plugin-host", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
             path: "Tests/ForensicLensTests"
         ),
         .testTarget(
