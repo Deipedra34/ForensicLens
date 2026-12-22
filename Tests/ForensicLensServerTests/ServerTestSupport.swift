@@ -53,7 +53,8 @@ enum TestFiles {
     }
 
     // Both headers are built up one piece at a time: written as a single
-X
+    // chain of `+`s, the WAV one is too slow for the compiler on the
+    // macos-15 runner
     // to type-check.
 
     /// The start of an MP4 file: enough to be recognized as a video, not
