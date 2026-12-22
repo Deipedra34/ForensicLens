@@ -20,7 +20,8 @@ extension CLI {
     /// - Parameter disabled: Plugin detectors to load but not run.
     /// - Throws: `PluginsConfigError` for a bad `plugins:` section, and
     ///   `CLIError` for a bad `--plugins` option.
-    static func loadPlugins(_ parsed: ParsedArguments, config: ForensicLensConfig, disabled: Set<String> = []) throws -> PluginSet {
+    /// - Parameter log: Whether to log what loaded and what was skipped.
+    static func loadPlugins(_ parsed: ParsedArguments, config: ForensicLensConfig, disabled: Set<String> = [], log: Bool = true) throws -> PluginSet {
         if parsed.flags.contains("--no-plugins") {
             if parsed.options["--plugins"] != nil || parsed.flags.contains("--plugins") {
                 throw CLIError.conflictingPluginOptions
@@ -34,8 +35,10 @@ extension CLI {
         }
         let plugins = PluginLoader.load(config: settings, disabled: disabled)
         // stderr, so `--json` output on stdout stays pipeable.
-        for line in plugins.logLines {
-            eprintPlugin(line)
+        if log {
+            for line in plugins.logLines {
+                eprintPlugin(line)
+            }
         }
         return plugins
     }

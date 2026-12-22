@@ -48,6 +48,9 @@ enum CLI {
         if command == "verify-report" {
             return SigningCommands.verifyReport(parsed)
         }
+        if command == "detectors" {
+            return runDetectors(parsed)
+        }
 
         guard let imagePath = parsed.positionals.first else {
             eprint("Error: missing <image-path> argument.")
@@ -154,6 +157,25 @@ enum CLI {
             }
             try output.sign(input: imagePath, json: jsonOutput, htmlReport: htmlReportPath, kind: "image", command: command,
                             detectors: report.findings.map(\.analyzerID), configuration: config)
+            return 0
+        } catch {
+            eprint("Error: \(error)")
+            return 1
+        }
+    }
+
+    // MARK: - Detectors
+
+    /// Handles `detectors`: lists the built-in checks and the plugin
+    /// detectors this run would load (see `DetectorsCommand`).
+    private static func runDetectors(_ parsed: ParsedArguments) -> Int32 {
+        do {
+            let config = try ConfigLoader.load(contentsOfFile: parsed.options["--config"] ?? "forensiclens.yaml")
+            let disabled = try disabledDetectors(parsed)
+            // The listing shows what was skipped itself, so nothing is logged.
+            let plugins = try loadPlugins(parsed, config: config, disabled: disabled, log: false)
+            _ = try applyingDisabled(disabled, to: nil, plugins: plugins)
+            print(DetectorsCommand.report(plugins: plugins, disabled: disabled))
             return 0
         } catch {
             eprint("Error: \(error)")
