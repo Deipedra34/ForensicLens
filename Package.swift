@@ -42,6 +42,13 @@ let package = Package(
         .executable(
             name: "forensiclens-plugin-host",
             targets: ["forensiclens-plugin-host"]
+        ),
+        // A plugin library that misbehaves on purpose, for the tests only
+        // (`swift build --product ForensicLensTestPlugin`).
+        .library(
+            name: "ForensicLensTestPlugin",
+            type: .dynamic,
+            targets: ["ForensicLensTestPlugin"]
         )
     ],
     dependencies: [
@@ -303,6 +310,14 @@ let package = Package(
         ),
 
         // MARK: - Tests
+
+        // The test plugin's code: well-behaved, slow, crashing, and throwing
+        // detectors, built as a real shared library for the plugin tests.
+        .target(
+            name: "ForensicLensTestPlugin",
+            dependencies: ["ForensicLensPluginAPI"],
+            path: "Tests/PluginFixtures/ForensicLensTestPlugin"
+        ),
         .testTarget(
             name: "ForensicLensTests",
             dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "AudioForensics", "ReportSigning", "ForensicLensPluginAPI", "CForensicLensPlugin", "ForensicLensPlugins", "forensiclens-plugin-host", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
