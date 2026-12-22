@@ -12,6 +12,9 @@ import ImageDecoding
 public struct ForensicLensEngine: Sendable {
     public let config: ForensicLensConfig
     private let analyzers: [any Analyzer]
+    /// Calibration profiles and narrative wording for every analyzer that
+    /// can run, built-in or added.
+    public let catalog: DetectorCatalog
 
     /// Creates an engine with the given config and the full set of built-in
     /// analyzers (ELA, metadata, clone detection, double-compression
@@ -27,10 +30,26 @@ public struct ForensicLensEngine: Sendable {
     ///   once and shared by every image this engine analyzes, since
     ///   building it means processing every reference image. `nil` runs
     ///   PRNU analysis's single-image consistency check only.
-    public init(config: ForensicLensConfig = .default, prnuReference: PRNUReferenceFingerprint? = nil) {
+    /// - Parameter additionalAnalyzers: Analyzers to run after the built-in
+    ///   ones -- plugin detectors, for one. One whose identifier is already
+    ///   taken is left out, so it can never replace a built-in analyzer.
+    /// - Parameter catalog: Calibration profiles and wording, including any
+    ///   for the additional analyzers (`DetectorCatalog.adding`).
+    public init(config: ForensicLensConfig = .default, prnuReference: PRNUReferenceFingerprint? = nil,
+                additionalAnalyzers: [any Analyzer] = [], catalog: DetectorCatalog = .builtIn) {
         self.config = config
-        self.analyzers = [ELAAnalyzer(), MetadataAnalyzer(), CloneDetectionAnalyzer(), DoubleCompressionAnalyzer(), PRNUAnalyzer(reference: prnuReference), CFAAnalyzer(), JPEGGhostAnalyzer(), ThumbnailConsistencyAnalyzer(), AIGeneratedImageAnalyzer(), NoiseLevelAnalyzer()]
+        let builtIn: [any Analyzer] = [ELAAnalyzer(), MetadataAnalyzer(), CloneDetectionAnalyzer(), DoubleCompressionAnalyzer(), PRNUAnalyzer(reference: prnuReference), CFAAnalyzer(), JPEGGhostAnalyzer(), ThumbnailConsistencyAnalyzer(), AIGeneratedImageAnalyzer(), NoiseLevelAnalyzer()]
+        var identifiers = Set(builtIn.map(\.identifier))
+        var added: [any Analyzer] = []
+        for analyzer in additionalAnalyzers where identifiers.insert(analyzer.identifier).inserted {
+            added.append(analyzer)
+        }
+        self.analyzers = builtIn + added
+        self.catalog = catalog
     }
+
+    /// The identifiers of the built-in analyzers, in run order.
+    public static let builtInAnalyzerIDs = ["ela", "metadata", "clone", "doublecompression", "prnu", "cfa", "jpegghost", "thumbnail", "aigenerated", "noiselevel"]
 
     /// Runs every enabled analyzer against `image` and combines the results
     /// into a `ForensicReport`.
@@ -75,7 +94,7 @@ public struct ForensicLensEngine: Sendable {
         // The suspicion score, then the calibrated confidence and the
         // plain-language explanation on top of it (`config.report`).
         let imageSize = image.pixels.map { ImageSize(width: $0.width, height: $0.height) }
-        return ReportExplainer(settings: config.report).explain(SuspicionScorer().score(findings), imageSize: imageSize)
+        return ReportExplainer(settings: config.report, catalog: catalog).explain(SuspicionScorer().score(findings), imageSize: imageSize)
     }
 
     /// All analyzer identifiers this engine knows about, in run order.
