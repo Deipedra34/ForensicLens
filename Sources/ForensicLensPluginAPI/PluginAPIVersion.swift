@@ -17,4 +17,8 @@ public enum PluginAPIVersion {
 
     /// The versions this build of ForensicLens can load.
     public static let supported: ClosedRange<Int> = 1...1
+
+    /// The C function a plugin library exports for this version
+    /// (`FL_PLUGIN_ENTRY_SYMBOL` in the C header).
+    public static let entrySymbol = "forensiclens_plugin_v1"
 }
