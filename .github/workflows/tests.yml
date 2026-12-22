@@ -18,13 +18,12 @@ jobs:
         # yet (it fails with "Unexpected error, unable to continue"; see
         # swift-actions/setup-swift#805). Move back once that's fixed.
         #
-        # macOS is pinned to macos-15 (Apple silicon) rather than
-        # macos-latest, whose jobs kept going unassigned "due to capacity
-        # constraints" and were cancelled after 15 minutes without running.
-        # Not the Intel runner, as test-action.yml uses: Homebrew no longer
-        # ships Intel bottles, so installing FFmpeg there means building it
-        # from source, which took over an hour.
-        os: [macos-15, ubuntu-24.04]
+        # macOS runs on an Intel runner: jobs for the hosted Apple silicon
+        # runners (macos-latest, macos-15) kept going unassigned "due to
+        # capacity constraints" and were cancelled after 15 minutes without
+        # running. See the install step below for why the codecs and FFmpeg
+        # come from conda-forge there.
+        os: [macos-15-intel, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     # The HEIF/HEIC and WebP tests skip themselves when libheif/libwebp
     # aren't installed, and the end-to-end video tests when ffmpeg isn't, so
@@ -49,12 +48,36 @@ jobs:
       #
       # ffmpeg (which brings ffprobe) is only run, as separate processes, by
       # video analysis; nothing is linked against it either.
+      #
+      # On macOS they come from conda-forge rather than Homebrew: Homebrew
+      # no longer ships bottles for Intel Macs, so `brew install` there
+      # builds FFmpeg, libheif and two dozen dependencies from source, which
+      # was still going after an hour. conda-forge's libheif has the HEVC
+      # decoder and encoder built in. The environment isn't added to PATH,
+      # so none of its other tools can shadow the toolchain's; ForensicLens
+      # is pointed at the libraries and FFmpeg through its own environment
+      # variables instead.
       - name: Install image codec libraries and FFmpeg (macOS)
         if: runner.os == 'macOS'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: brew install libheif webp ffmpeg
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: codecs
+          create-args: ffmpeg libheif libwebp-base
+          condarc: |
+            channels:
+              - conda-forge
+
+      - name: Point ForensicLens at them (macOS)
+        if: runner.os == 'macOS'
+        shell: bash -el {0}
+        run: |
+          ls -l "$CONDA_PREFIX"/lib/libheif.1.dylib "$CONDA_PREFIX"/lib/libwebp.7.dylib "$CONDA_PREFIX"/bin/ffmpeg "$CONDA_PREFIX"/bin/ffprobe
+          {
+            echo "FORENSICLENS_LIBHEIF_PATH=$CONDA_PREFIX/lib/libheif.1.dylib"
+            echo "FORENSICLENS_LIBWEBP_PATH=$CONDA_PREFIX/lib/libwebp.7.dylib"
+            echo "FORENSICLENS_FFMPEG_PATH=$CONDA_PREFIX/bin/ffmpeg"
+            echo "FORENSICLENS_FFPROBE_PATH=$CONDA_PREFIX/bin/ffprobe"
+          } >> "$GITHUB_ENV"
 
       - name: Install image codec libraries and FFmpeg (Linux)
         if: runner.os == 'Linux'
@@ -63,7 +86,7 @@ jobs:
           sudo apt-get install -y libheif1 libheif-plugin-libde265 libheif-plugin-x265 libwebp7 ffmpeg
 
       - name: Show FFmpeg version
-        run: ffmpeg -hide_banner -version | head -n 1
+        run: '"${FORENSICLENS_FFMPEG_PATH:-ffmpeg}" -hide_banner -version | head -n 1'
 
       # macOS runners ship Xcode's own Swift toolchain, which already
       # satisfies this package's swift-tools-version:5.9 floor, so there's
