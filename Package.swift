@@ -162,6 +162,21 @@ let package = Package(
             path: "Sources/ForensicLensPluginAPI"
         ),
 
+        // The host side: plugin manifests and their validation, discovery,
+        // loading with dlopen, per-plugin timeouts and process isolation, and
+        // adapters that make plugin detectors ordinary analyzers. Kept out of
+        // `ForensicLens`, which neither depends on it nor knows it exists:
+        // with no plugins, everything builds and runs as it always has.
+        .target(
+            name: "ForensicLensPlugins",
+            dependencies: ["ForensicLens", "ForensicLensPluginAPI", "CForensicLensPlugin"],
+            path: "Sources/ForensicLensPlugins",
+            linkerSettings: [
+                // dlopen()/dlsym() live in libdl on glibc older than 2.34.
+                .linkedLibrary("dl", .when(platforms: [.linux]))
+            ]
+        ),
+
         // MARK: - Video forensics (optional)
         //
         // Samples frames from a video and runs the image analyzers on them,
@@ -276,7 +291,7 @@ let package = Package(
         // MARK: - Tests
         .testTarget(
             name: "ForensicLensTests",
-            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "AudioForensics", "ReportSigning", "ForensicLensPluginAPI", "CForensicLensPlugin", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
+            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "AudioForensics", "ReportSigning", "ForensicLensPluginAPI", "CForensicLensPlugin", "ForensicLensPlugins", "forensiclens-cli", "forensiclens-readme-updater", "forensiclens-eval", "BenchmarkReporting"],
             path: "Tests/ForensicLensTests"
         ),
         .testTarget(
