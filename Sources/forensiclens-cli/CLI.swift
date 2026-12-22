@@ -6,6 +6,7 @@ import ImageDecoding
 import VideoForensics
 import AudioForensics
 import ForensicLensPlugins
+import ForensicLensPluginAPI
 
 /// Command-line front end for the ForensicLens library.
 ///
@@ -84,19 +85,36 @@ enum CLI {
             case AudioFindings.spliceID, AudioFindings.codecID, AudioFindings.noiseID:
                 only = [command]
             default:
-                eprint("Error: unknown command \"\(command)\".")
-                printUsage()
-                return 1
+                // A plugin detector's identifier runs just that detector.
+                guard let detector = plugins.detectors.first(where: { $0.identifier == command }) else {
+                    eprint("Error: unknown command \"\(command)\".")
+                    printUsage()
+                    return 1
+                }
+                guard detector.enabled else {
+                    eprint("Error: \(command) (plugin \(detector.plugin.name)) is disabled for this run (plugins.disabled or --disable).")
+                    return 1
+                }
+                only = [command]
             }
+            let pluginDetector = plugins.detectors.first { $0.identifier == command }
 
             // A video container (recognized from the file's leading bytes,
             // or for an unreadable header from its extension) goes to video
             // analysis; everything else is read as an image, as always.
             if VideoContainer.detect(fileAt: imagePath) != nil {
+                if let pluginDetector, let problem = pluginInputProblem(pluginDetector, accepts: [.video, .audio], file: imagePath, kind: "a video") {
+                    eprint("Error: \(problem)")
+                    return 1
+                }
                 let mediaConfig = try applyingAudioOptions(parsed, to: applyingVideoOptions(parsed, to: config))
                 return runVideo(path: imagePath, command: command, only: only, config: mediaConfig, plugins: plugins, json: jsonOutput, htmlReportPath: htmlReportPath, output: output)
             }
             if AudioContainer.detect(fileAt: imagePath) != nil {
+                if let pluginDetector, let problem = pluginInputProblem(pluginDetector, accepts: [.audio], file: imagePath, kind: "an audio file") {
+                    eprint("Error: \(problem)")
+                    return 1
+                }
                 let mediaConfig = try applyingAudioOptions(parsed, to: applyingVideoOptions(parsed, to: config))
                 return runAudio(path: imagePath, command: command, only: only, config: mediaConfig, plugins: plugins, json: jsonOutput, htmlReportPath: htmlReportPath, output: output)
             }
@@ -106,6 +124,10 @@ enum CLI {
             }
             if let only, only.isSubset(of: audioOnlyCommands) {
                 eprint("Error: \(command) analyzes audio, and \"\(imagePath)\" is neither an audio file nor a video ForensicLens recognizes.")
+                return 1
+            }
+            if let pluginDetector, let problem = pluginInputProblem(pluginDetector, accepts: [.image], file: imagePath, kind: "an image") {
+                eprint("Error: \(problem)")
                 return 1
             }
             let mediaOptions = Array(videoOptions.keys) + Array(audioOptions.keys)
@@ -210,7 +232,8 @@ enum CLI {
             eprint("Error: --html-report is available for images only; use --json for an audio file's complete report.")
             return 1
         }
-        let audioChecks = only.map { $0.intersection(audioOnlyCommands) }
+        let pluginAudioIDs = Set(plugins.detectors(for: .audio).map(\.identifier))
+        let audioChecks = only.map { $0.intersection(audioOnlyCommands.union(pluginAudioIDs)) }
         if let audioChecks, audioChecks.isEmpty {
             eprint("Error: that check doesn't apply to audio; use report, audiosplice, audiocodec, or audionoise.")
             return 1

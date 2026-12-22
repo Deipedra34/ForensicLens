@@ -1,6 +1,7 @@
 import Foundation
 import ForensicLens
 import ForensicLensPlugins
+import ForensicLensPluginAPI
 import VideoForensics
 import AudioForensics
 
@@ -37,6 +38,14 @@ extension CLI {
             eprintPlugin(line)
         }
         return plugins
+    }
+
+    /// Why running plugin detector `detector` on `file` makes no sense, if
+    /// it examines none of the kinds of input `accepts` lists.
+    static func pluginInputProblem(_ detector: LoadedDetector, accepts: Set<PluginInputKind>, file: String, kind: String) -> String? {
+        guard detector.inputKinds.isDisjoint(with: accepts) else { return nil }
+        let examines = detector.inputKinds.map(\.rawValue).sorted().joined(separator: " and ")
+        return "\(detector.identifier) (plugin \(detector.plugin.name)) examines \(examines) input, and \"\(file)\" is \(kind)."
     }
 
     static func eprintPlugin(_ message: String) {
