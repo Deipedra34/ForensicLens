@@ -2,6 +2,32 @@
 
 Notable changes, newest first. Each release's tag message has the same summary.
 
+## 3.5.0
+
+Plugin API.
+
+- Third-party detectors load from a plugins directory without rebuilding ForensicLens. A plugin is a shared library with a JSON manifest. Its detectors implement the versioned `ForensicDetector` protocol from the new `ForensicLensPluginAPI` library product. They get decoded pixels or audio plus metadata, and return findings shaped like the built-in ones: regions, time ranges, "not applicable" and "not assessed".
+- Plugin findings join the same report, calibrated confidence, narrative, HTML overlays and video/audio timeline. The manifest supplies their wording and calibration: evidence family, reliability, score ceiling.
+- Plugins declare what they examine:
+  - still images, run on the whole image;
+  - sampled video frames;
+  - audio tracks, after the built-in audio checks.
+- Each manifest is validated before any code is loaded: fields, identifiers, a supported plugin API version, and a library inside the plugin's folder. The library's own API version and detectors are checked against it. Anything wrong skips that plugin with a log line saying why. Nothing a plugin does can stop the analysis.
+- By default each plugin call runs in a `forensiclens-plugin-host` helper process:
+  - a per-plugin timeout (`plugins.timeout`, 30 s) kills a hung call;
+  - a crash only takes down the helper;
+  - either way the plugin is skipped for the rest of the run.
+
+  `plugins.isolation: in-process` trades both protections for speed.
+- New CLI features:
+  - `forensiclens-cli detectors` lists built-in and plugin detectors with their source, inputs and status;
+  - a plugin detector's identifier works as a command;
+  - `--disable <ids>` turns off built-in or plugin detectors for one run;
+  - `--plugins <dir>` and `--no-plugins` choose the plugins for one run;
+  - a new `plugins:` config section.
+- An example plugin in `Examples/FlatRegionsPlugin` flags untextured image blocks and clipped audio. A guide, `docs/writing-a-plugin.md`, covers writing a plugin.
+- Plugins aren't sandboxed: they run with ForensicLens's privileges, so install only plugins you trust. Plugin loading is its own `ForensicLensPlugins` module; the `ForensicLens` library never depends on it, and without a plugins directory every pipeline runs exactly as before. Plugins are supported on macOS and Linux.
+
 ## 3.4.0
 
 REST API server and Docker image.
