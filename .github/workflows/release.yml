@@ -1,0 +1,126 @@
+name: Release assets
+
+# Builds the command-line tools for a tagged version and attaches them to
+# that version's GitHub release:
+#
+#   forensiclens-<tag>-macos-arm64.tar.gz
+#   forensiclens-<tag>-linux-x86_64.tar.gz
+#   SHA256SUMS
+#
+# Each archive holds whichever of forensiclens-cli, forensiclens-eval,
+# forensiclens-server and forensiclens-plugin-host that version has, plus
+# LICENSE and README.md. The Linux binaries link the Swift runtime
+# statically, so they run without Swift installed.
+#
+# Runs on every pushed v* tag. For a tag pushed before this workflow
+# existed, run it by hand with that tag (Actions > Release assets > Run
+# workflow); it checks out and builds the tag itself, not main.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build, e.g. v3.4.0"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: macos-arm64
+          # Pinned for the same reason as in tests.yml: setup-swift can't
+          # install Swift on ubuntu-latest (Ubuntu 26) yet.
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      # Same toolchain and workarounds as tests.yml; see the notes there.
+      - name: Set up Swift toolchain (Linux)
+        if: runner.os == 'Linux'
+        uses: swift-actions/setup-swift@v3
+        with:
+          swift-version: "6.3.3"
+          skip-verify-signature: true
+
+      - name: Build and package
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          flags=(-c release)
+          if [ "$RUNNER_OS" = Linux ]; then flags+=(--static-swift-stdlib); fi
+
+          # Only the user-facing tools; the benchmark and README updater
+          # are for maintaining this repository.
+          products=$(swift package dump-package | python3 -c '
+          import json, sys
+          wanted = ["forensiclens-cli", "forensiclens-eval", "forensiclens-server", "forensiclens-plugin-host"]
+          names = {p["name"] for p in json.load(sys.stdin)["products"] if "executable" in p["type"]}
+          print(" ".join(n for n in wanted if n in names))')
+          echo "Products: $products"
+
+          for product in $products; do
+            swift build "${flags[@]}" --product "$product"
+          done
+          bin=$(swift build "${flags[@]}" --show-bin-path)
+
+          name="forensiclens-$TAG-$PLATFORM"
+          mkdir -p "dist/$name"
+          for product in $products; do cp "$bin/$product" "dist/$name/"; done
+          for file in LICENSE README.md; do
+            if [ -f "$file" ]; then cp "$file" "dist/$name/"; fi
+          done
+
+          "dist/$name/forensiclens-cli" --help > /dev/null
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          ls -l dist
+
+      - name: Keep the archive for the publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Collect the archives
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Attach them to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          # A tag pushed without a release yet gets one, titled and
+          # described from the tag's own message.
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-from-tag
+          fi
+          gh release upload "$TAG" *.tar.gz SHA256SUMS --clobber

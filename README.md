@@ -199,7 +199,9 @@ dependencies: [
 
 and depend on the `ForensicLens` product from your target. If you're working from a local checkout instead, `.package(path: "../forensiclens")` works the same way.
 
-**As a CLI**, build it from source:
+**As a CLI**, download a prebuilt archive from the [releases page](https://github.com/Deipedra34/ForensicLens/releases): `forensiclens-<version>-macos-arm64.tar.gz` (Apple silicon) or `forensiclens-<version>-linux-x86_64.tar.gz`, checked against `SHA256SUMS`. The Linux binaries carry the Swift runtime, so Swift doesn't need to be installed. The macOS binaries aren't signed; if macOS blocks a binary you downloaded with a browser, run `xattr -d com.apple.quarantine forensiclens-cli` on it. On Linux, plugins are best run from a source build, since a plugin library uses the shared Swift runtime rather than the copy inside the prebuilt binary.
+
+Or build it from source:
 
 ```sh
 git clone https://github.com/Deipedra34/ForensicLens.git
