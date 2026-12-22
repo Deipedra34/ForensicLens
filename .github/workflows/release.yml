@@ -3,14 +3,18 @@ name: Release assets
 # Builds the command-line tools for a tagged version and attaches them to
 # that version's GitHub release:
 #
-#   forensiclens-<tag>-macos-arm64.tar.gz
+#   forensiclens-<tag>-macos-universal.tar.gz   (Apple silicon and Intel)
 #   forensiclens-<tag>-linux-x86_64.tar.gz
 #   SHA256SUMS
 #
 # Each archive holds whichever of forensiclens-cli, forensiclens-eval,
 # forensiclens-server and forensiclens-plugin-host that version has, plus
 # LICENSE and README.md. The Linux binaries link the Swift runtime
-# statically, so they run without Swift installed.
+# statically, so they run without Swift installed. The macOS binaries
+# contain both an arm64 and an x86_64 slice, built on an Intel runner and
+# joined with lipo; macOS 12, every version's minimum, is the deployment
+# target. (Intel because hosted Apple silicon runners have been short of
+# capacity: jobs for them were left unassigned and cancelled.)
 #
 # Runs on every pushed v* tag. For a tag pushed before this workflow
 # existed, run it by hand with that tag (Actions > Release assets > Run
@@ -36,8 +40,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            platform: macos-arm64
+          - os: macos-15-intel
+            platform: macos-universal
           # Pinned for the same reason as in tests.yml: setup-swift can't
           # install Swift on ubuntu-latest (Ubuntu 26) yet.
           - os: ubuntu-24.04
@@ -63,8 +67,6 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
-          flags=(-c release)
-          if [ "$RUNNER_OS" = Linux ]; then flags+=(--static-swift-stdlib); fi
 
           # Only the user-facing tools; the benchmark and README updater
           # are for maintaining this repository.
@@ -75,14 +77,31 @@ jobs:
           print(" ".join(n for n in wanted if n in names))')
           echo "Products: $products"
 
-          for product in $products; do
-            swift build "${flags[@]}" --product "$product"
-          done
-          bin=$(swift build "${flags[@]}" --show-bin-path)
+          # build <output dir> <swift build flags...>: builds every product
+          # with those flags and copies the executables to the output.
+          build() {
+            local out=$1; shift
+            mkdir -p "$out"
+            for product in $products; do
+              swift build -c release "$@" --product "$product"
+            done
+            local bin
+            bin=$(swift build -c release "$@" --show-bin-path)
+            for product in $products; do cp "$bin/$product" "$out/"; done
+          }
 
           name="forensiclens-$TAG-$PLATFORM"
           mkdir -p "dist/$name"
-          for product in $products; do cp "$bin/$product" "dist/$name/"; done
+          if [ "$RUNNER_OS" = macOS ]; then
+            build slices/arm64 --triple arm64-apple-macosx12.0
+            build slices/x86_64 --triple x86_64-apple-macosx12.0
+            for product in $products; do
+              lipo -create -output "dist/$name/$product" "slices/arm64/$product" "slices/x86_64/$product"
+              lipo -info "dist/$name/$product"
+            done
+          else
+            build "dist/$name" --static-swift-stdlib
+          fi
           for file in LICENSE README.md; do
             if [ -f "$file" ]; then cp "$file" "dist/$name/"; fi
           done
