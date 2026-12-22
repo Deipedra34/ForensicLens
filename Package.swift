@@ -237,7 +237,7 @@ let package = Package(
         // MARK: - Command line interface
         .executableTarget(
             name: "forensiclens-cli",
-            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "ReportSigning"],
+            dependencies: ["ForensicLens", "ImageDecoding", "HTMLReporting", "BatchProcessing", "VideoForensics", "ReportSigning", "ForensicLensPlugins"],
             path: "Sources/forensiclens-cli"
         ),
 

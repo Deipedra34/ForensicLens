@@ -5,6 +5,7 @@ import HTMLReporting
 import ImageDecoding
 import VideoForensics
 import AudioForensics
+import ForensicLensPlugins
 
 /// Command-line front end for the ForensicLens library.
 ///
@@ -70,6 +71,7 @@ enum CLI {
 
         do {
             let config = try applyingNarrativeOption(parsed, to: applyingReferenceOption(parsed, to: applyingFeatureMatchingFlag(parsed, to: ConfigLoader.load(contentsOfFile: configPath))))
+            let plugins = try loadPlugins(parsed, config: config)
 
             let only: Set<String>?
             switch command {
@@ -92,11 +94,11 @@ enum CLI {
             // analysis; everything else is read as an image, as always.
             if VideoContainer.detect(fileAt: imagePath) != nil {
                 let mediaConfig = try applyingAudioOptions(parsed, to: applyingVideoOptions(parsed, to: config))
-                return runVideo(path: imagePath, command: command, only: only, config: mediaConfig, json: jsonOutput, htmlReportPath: htmlReportPath, output: output)
+                return runVideo(path: imagePath, command: command, only: only, config: mediaConfig, plugins: plugins, json: jsonOutput, htmlReportPath: htmlReportPath, output: output)
             }
             if AudioContainer.detect(fileAt: imagePath) != nil {
                 let mediaConfig = try applyingAudioOptions(parsed, to: applyingVideoOptions(parsed, to: config))
-                return runAudio(path: imagePath, command: command, only: only, config: mediaConfig, json: jsonOutput, htmlReportPath: htmlReportPath, output: output)
+                return runAudio(path: imagePath, command: command, only: only, config: mediaConfig, plugins: plugins, json: jsonOutput, htmlReportPath: htmlReportPath, output: output)
             }
             if let only, only.isSubset(of: videoOnlyCommands) {
                 eprint("Error: \(command) analyzes video files, and \"\(imagePath)\" isn't one (or isn't a container ForensicLens recognizes).")
@@ -114,7 +116,8 @@ enum CLI {
             let rawBytes = try readFile(imagePath)
             let image = try ImageData.load(rawBytes)
             let prnuReference = try loadPRNUReference(for: config, running: only)
-            let engine = ForensicLensEngine(config: config, prnuReference: prnuReference)
+            let engine = ForensicLensEngine(config: config, prnuReference: prnuReference,
+                                            additionalAnalyzers: plugins.imageAnalyzers(), catalog: plugins.imageCatalog)
 
             let report = engine.run(on: image, only: only, tiling: tilingOverride)
             try output.emit(jsonOutput ? try jsonString(for: report) : report.textReport)
@@ -142,14 +145,16 @@ enum CLI {
     /// Handles `report`, `gop`, `prnutemporal`, or a single image check on
     /// a video file: samples frames, runs the checks (see `VideoAnalyzer`),
     /// and prints the video report as text or JSON.
-    private static func runVideo(path: String, command: String, only: Set<String>?, config: ForensicLensConfig, json: Bool, htmlReportPath: String?, output: ReportOutput) -> Int32 {
+    private static func runVideo(path: String, command: String, only: Set<String>?, config: ForensicLensConfig, plugins: PluginSet, json: Bool, htmlReportPath: String?,
+                                 output: ReportOutput) -> Int32 {
         guard htmlReportPath == nil else {
             eprint("Error: --html-report is available for images only; use --json for a video's complete report.")
             return 1
         }
         do {
             let prnuReference = try loadPRNUReference(for: config, running: only)
-            let analyzer = try VideoAnalyzer.make(config: config, prnuReference: prnuReference)
+            let analyzer = try VideoAnalyzer.make(config: config, prnuReference: prnuReference, extraFrameAnalyzers: plugins.frameAnalyzers(),
+                                                  extraAudioChecks: plugins.audioChecks(), catalog: plugins.videoCatalog)
             let report = try analyzer.analyze(path: path, only: only)
             if let skipped = report.audioSkipped {
                 // stderr, so `--json` output on stdout stays pipeable.
@@ -162,7 +167,7 @@ enum CLI {
         } catch VideoForensicsError.noVideoStream {
             // An audio-only file in a video container (an M4A without its
             // own brand, Matroska or WebM audio): analyze its audio instead.
-            return runAudio(path: path, command: command, only: only, config: config, json: json, htmlReportPath: nil, output: output)
+            return runAudio(path: path, command: command, only: only, config: config, plugins: plugins, json: json, htmlReportPath: nil, output: output)
         } catch {
             eprint("Error: \(error)")
             return 1
@@ -199,7 +204,8 @@ enum CLI {
     /// audio file: decodes its audio, runs the checks (see `AudioAnalyzer`),
     /// and prints the audio report as text or JSON. An image or video check
     /// asked for on an audio file has nothing to run on, which is an error.
-    private static func runAudio(path: String, command: String, only: Set<String>?, config: ForensicLensConfig, json: Bool, htmlReportPath: String?, output: ReportOutput) -> Int32 {
+    private static func runAudio(path: String, command: String, only: Set<String>?, config: ForensicLensConfig, plugins: PluginSet, json: Bool, htmlReportPath: String?,
+                                 output: ReportOutput) -> Int32 {
         guard htmlReportPath == nil else {
             eprint("Error: --html-report is available for images only; use --json for an audio file's complete report.")
             return 1
@@ -210,7 +216,7 @@ enum CLI {
             return 1
         }
         do {
-            let analyzer = try AudioAnalyzer.make(config: config)
+            let analyzer = try AudioAnalyzer.make(config: config, extraChecks: plugins.audioChecks(), catalog: plugins.audioCatalog)
             let report = try analyzer.analyze(path: path, only: audioChecks)
             try output.emit(json ? try jsonString(for: report) : AudioReportTextRenderer.render(report))
             try output.sign(input: path, json: json, htmlReport: nil, kind: "audio", command: command,
@@ -322,8 +328,10 @@ enum CLI {
         let configPath = parsed.options["--config"] ?? "forensiclens.yaml"
 
         let config: ForensicLensConfig
+        let plugins: PluginSet
         do {
             config = try applyingNarrativeOption(parsed, to: applyingReferenceOption(parsed, to: applyingFeatureMatchingFlag(parsed, to: ConfigLoader.load(contentsOfFile: configPath))))
+            plugins = try loadPlugins(parsed, config: config)
         } catch {
             eprint("Error: \(error)")
             return 1
@@ -375,7 +383,8 @@ enum CLI {
             return 1
         }
 
-        let analyzer = BatchFileAnalyzer(engine: ForensicLensEngine(config: config, prnuReference: prnuReference), tiling: tilingOverride, htmlReports: htmlReports)
+        let engine = ForensicLensEngine(config: config, prnuReference: prnuReference, additionalAnalyzers: plugins.imageAnalyzers(), catalog: plugins.imageCatalog)
+        let analyzer = BatchFileAnalyzer(engine: engine, tiling: tilingOverride, htmlReports: htmlReports)
         let results = await BatchRunner.run(files: files, analyzer: analyzer, maxConcurrency: maxConcurrency, onFileComplete: BatchRunner.logProgressToStandardError)
 
         if let htmlReports {
@@ -439,7 +448,7 @@ enum CLI {
     }
 
     /// Flags this CLI recognizes that take no following value.
-    private static let valuelessFlags: Set<String> = ["--json", "--no-recursive", "--no-tiling", "--no-feature-matching"]
+    private static let valuelessFlags: Set<String> = ["--json", "--no-recursive", "--no-tiling", "--no-feature-matching", "--no-plugins"]
 
     /// Applies `--no-feature-matching` on top of the loaded config: turns
     /// off clone detection's rotation/scale-tolerant feature-matching pass
@@ -865,6 +874,7 @@ enum CLIError: Error, CustomStringConvertible {
     case signingNeedsOutput
     case timestampNeedsSigning
     case invalidTimestampURL(String)
+    case conflictingPluginOptions
 
     var description: String {
         switch self {
@@ -896,6 +906,8 @@ enum CLIError: Error, CustomStringConvertible {
             return "--timestamp-url timestamps a signature, so it needs --sign-with <keyfile> (and --output <file>)."
         case .invalidTimestampURL(let value):
             return "--timestamp-url must be an http:// or https:// URL of an RFC 3161 timestamp authority, got \"\(value)\"."
+        case .conflictingPluginOptions:
+            return "--plugins and --no-plugins cannot be combined."
         }
     }
 }
