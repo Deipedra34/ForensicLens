@@ -424,3 +424,27 @@ audio:
   # Decode and analyze only the first this-many seconds of a track (0 for
   # all of it). A decoded second takes about 190 kB at 48 kHz.
   maximumDuration: 600
+
+plugins:
+  # Third-party detectors, loaded from a plugins directory; see README.md,
+  # "Plugin API". A plugin runs with the same privileges as ForensicLens:
+  # only install plugins from sources you trust.
+  enabled: true
+
+  # The plugins directory: one subdirectory per plugin, each with a
+  # forensiclens-plugin.json and its library. Empty uses the
+  # FORENSICLENS_PLUGINS environment variable, else ~/.forensiclens/plugins
+  # if it exists.
+  directory:
+
+  # Plugin detectors not to run, by identifier, e.g. [example.flatregions].
+  disabled: []
+
+  # Seconds a plugin may take on one input before it's stopped and skipped
+  # for the rest of the run (1 to 3600).
+  timeout: 30
+
+  # process runs each plugin call in a separate helper process, so a crash
+  # or a hang can't take ForensicLens down with it. in-process is faster but
+  # has neither protection.
+  isolation: process
