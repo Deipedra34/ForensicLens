@@ -27,6 +27,8 @@ jobs:
     env:
       FORENSICLENS_REQUIRE_IMAGE_CODECS: "1"
       FORENSICLENS_REQUIRE_FFMPEG: "1"
+      # The plugin tests load real plugin libraries, built in the step below.
+      FORENSICLENS_REQUIRE_PLUGINS: "1"
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -82,6 +84,13 @@ jobs:
         with:
           swift-version: "6.3.3"
           skip-verify-signature: true
+
+      # The plugin tests dlopen() these shared libraries; `swift test`
+      # doesn't build them, since nothing links against them.
+      - name: Build the test and example plugins
+        run: |
+          swift build --product ForensicLensTestPlugin
+          swift build --product ExampleFlatRegionsPlugin
 
       - name: Run tests (macOS)
         if: runner.os == 'macOS'
@@ -204,6 +213,11 @@ jobs:
           swift build --target ForensicLens 2>&1 | tee build.log
           if grep -q "Compiling VideoForensics" build.log || [ -n "$(find .build -path '*VideoForensics.build*' -name '*.o' 2>/dev/null)" ]; then
             echo "Building ForensicLens compiled the VideoForensics module"
+            exit 1
+          fi
+          # Nor anything to do with plugins: the core never depends on them.
+          if grep -q "Compiling ForensicLensPlugins" build.log || [ -n "$(find .build -path '*ForensicLensPlugins.build*' -name '*.o' 2>/dev/null)" ]; then
+            echo "Building ForensicLens compiled the ForensicLensPlugins module"
             exit 1
           fi
 
