@@ -35,11 +35,18 @@ public struct AudioAnalyzer: Sendable {
     public let config: ForensicLensConfig
     public let audioConfig: AudioConfig
     public let tools: FFmpegTools
+    /// Checks run on the decoded track after the built-in audio checks.
+    public let extraChecks: [any AudioTrackCheck]
+    /// Calibration profiles and wording for every check that can run.
+    public let catalog: DetectorCatalog
 
-    public init(config: ForensicLensConfig, audioConfig: AudioConfig, tools: FFmpegTools) {
+    public init(config: ForensicLensConfig, audioConfig: AudioConfig, tools: FFmpegTools,
+                extraChecks: [any AudioTrackCheck] = [], catalog: DetectorCatalog = AudioDetectors.catalog) {
         self.config = config
         self.audioConfig = audioConfig
         self.tools = tools
+        self.extraChecks = extraChecks
+        self.catalog = catalog
     }
 
     /// An analyzer configured from `config`'s `audio:` section, with the
@@ -49,14 +56,15 @@ public struct AudioAnalyzer: Sendable {
     /// - Throws: `VideoForensicsError.invalidConfig` for a bad section or
     ///   when audio analysis is turned off, and `.ffmpegUnavailable` when the
     ///   tools can't be found.
-    public static func make(config: ForensicLensConfig, environment: [String: String] = ProcessInfo.processInfo.environment) throws -> AudioAnalyzer {
+    public static func make(config: ForensicLensConfig, environment: [String: String] = ProcessInfo.processInfo.environment,
+                            extraChecks: [any AudioTrackCheck] = [], catalog: DetectorCatalog = AudioDetectors.catalog) throws -> AudioAnalyzer {
         let audioConfig = try AudioConfig.from(config)
         let videoConfig = try VideoConfig.from(config)
         guard audioConfig.enabled else {
             throw VideoForensicsError.invalidConfig("audio analysis is turned off (audio.enabled: false)")
         }
         let tools = try FFmpegTools.locate(configuredPath: videoConfig.ffmpegPath, environment: environment)
-        return AudioAnalyzer(config: config, audioConfig: audioConfig, tools: tools)
+        return AudioAnalyzer(config: config, audioConfig: audioConfig, tools: tools, extraChecks: extraChecks, catalog: catalog)
     }
 
     /// Analyzes the audio file at `path`.
@@ -71,13 +79,13 @@ public struct AudioAnalyzer: Sendable {
         guard let metadata = try VideoProbe(tools: tools).audioMetadata(of: path) else {
             throw VideoForensicsError.noAudioStream("\(path) has no audio stream")
         }
-        let trackAnalyzer = AudioTrackAnalyzer(tools: tools, config: audioConfig)
+        let trackAnalyzer = AudioTrackAnalyzer(tools: tools, config: audioConfig, extraChecks: extraChecks)
         guard !trackAnalyzer.enabledChecks(only: only).isEmpty else {
             throw VideoForensicsError.invalidConfig("every requested audio check is turned off in the audio section")
         }
         let track = try trackAnalyzer.analyze(path: path, metadata: metadata, only: only)
 
-        let explained = ReportExplainer(settings: config.report, catalog: AudioDetectors.catalog, subject: .audio)
+        let explained = ReportExplainer(settings: config.report, catalog: catalog, subject: .audio)
             .explain(SuspicionScorer().score(track.findings))
         return AudioReport(
             file: path,

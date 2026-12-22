@@ -182,7 +182,7 @@ let package = Package(
         // with no plugins, everything builds and runs as it always has.
         .target(
             name: "ForensicLensPlugins",
-            dependencies: ["ForensicLens", "ImageDecoding", "ForensicLensPluginAPI", "CForensicLensPlugin"],
+            dependencies: ["ForensicLens", "ImageDecoding", "VideoForensics", "AudioForensics", "ForensicLensPluginAPI", "CForensicLensPlugin"],
             path: "Sources/ForensicLensPlugins",
             linkerSettings: [
                 // dlopen()/dlsym() live in libdl on glibc older than 2.34.
