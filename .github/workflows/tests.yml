@@ -18,10 +18,13 @@ jobs:
         # yet (it fails with "Unexpected error, unable to continue"; see
         # swift-actions/setup-swift#805). Move back once that's fixed.
         #
-        # macOS runs on an Intel runner: jobs for the hosted Apple silicon
-        # runners (macos-latest) kept going unassigned "due to capacity
+        # macOS is pinned to macos-15 (Apple silicon) rather than
+        # macos-latest, whose jobs kept going unassigned "due to capacity
         # constraints" and were cancelled after 15 minutes without running.
-        os: [macos-15-intel, ubuntu-24.04]
+        # Not the Intel runner, as test-action.yml uses: Homebrew no longer
+        # ships Intel bottles, so installing FFmpeg there means building it
+        # from source, which took over an hour.
+        os: [macos-15, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     # The HEIF/HEIC and WebP tests skip themselves when libheif/libwebp
     # aren't installed, and the end-to-end video tests when ffmpeg isn't, so
