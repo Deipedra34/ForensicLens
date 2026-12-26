@@ -167,6 +167,7 @@ Above a configurable size threshold, `ForensicLensEngine` routes an image throug
 | Audio files and video soundtracks: waveform splice, codec re-encoding, and background-noise checks on the same timeline | Yes, with FFmpeg installed (the same decode path; see [Audio Forensics](#audio-forensics)) |
 | Signed chain-of-custody records for reports (Ed25519, optional RFC 3161 timestamps) | Yes, see [Chain of Custody & Report Signing](#chain-of-custody--report-signing) |
 | Third-party detector plugins: versioned API, manifest validated before loading, per-plugin timeout, crash isolation | Yes, on macOS and Linux; see [Plugin API](#plugin-api). Not sandboxed: install only plugins you trust |
+| Review dashboard for batches: overview, region overlays and timelines, side-by-side comparison, reviewer notes, JSON and CSV export | Yes, served locally by `forensiclens-server` on macOS, Linux and Docker; see [Review Dashboard](#review-dashboard) |
 | Third-party dependencies | None for the image library; the CLI's report signing uses swift-crypto. libheif, libwebp, and FFmpeg are optional at run time |
 
 ### HTML visual report
@@ -1041,9 +1042,11 @@ Each option can also be set through the environment variable shown. An option on
 | `--queue-capacity` | `FORENSICLENS_QUEUE_CAPACITY` | `16` | Jobs that may wait for a worker; beyond that, new jobs get 503. |
 | `--report-ttl` | `FORENSICLENS_REPORT_TTL` | `900` | Seconds a finished job's status and report stay available. |
 | `--max-upload-mb` | `FORENSICLENS_MAX_UPLOAD_MB` | `256` | Largest upload accepted, in MiB. Uploads are held in memory while they arrive. |
+| `--max-batch-files` | `FORENSICLENS_MAX_BATCH_FILES` | `50` | Most files in one batch of the [review dashboard](#review-dashboard). |
 | `--work-dir` | `FORENSICLENS_WORK_DIR` | a new temporary directory | Where uploads are kept while they're analyzed. |
-| `--persist-dir` | `FORENSICLENS_PERSIST_DIR` | off | Keep every upload and report here. |
+| `--persist-dir` | `FORENSICLENS_PERSIST_DIR` | off | Keep every upload, report and review batch here. |
 | `--config` | `FORENSICLENS_CONFIG` | `forensiclens.yaml` | The analysis config, as for the CLI. Defaults if missing. |
+| `--plugins` | `FORENSICLENS_SERVER_PLUGINS` | off | Load [plugin](#plugin-api) detectors from this directory. Install only plugins you trust. |
 
 ### Endpoints
 
@@ -1056,6 +1059,7 @@ The complete reference is [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1), which ev
 | `POST /analyze/async` | Queues an image, video, or audio file. Answers `202` with the job and a `Location` header, or `503` with `Retry-After` when the queue is full. |
 | `GET /jobs/{id}` | The job's `status` (`queued`, `running`, `complete`, or `failed`), its timestamps, its `kind`, and on failure an `error` saying why. |
 | `GET /jobs/{id}/report` | The report of a complete job. `409` while it's still queued or running (`job_not_finished`), or when it failed (`job_failed`). |
+| `GET /dashboard`, `/batches...` | The [review dashboard](#review-dashboard) and its endpoints. |
 
 Uploads are `multipart/form-data` with the file in a field named `file`. The format is recognized from the file's content the same way the CLI recognizes it, so the filename doesn't matter (its extension only helps with a video whose header is damaged). The server always runs the full `report` analysis with the config it started with.
 
@@ -1065,7 +1069,7 @@ Every error has the same body, with a stable `code` to branch on and a `message`
 {"error": {"code": "unsupported_media_type", "message": "\"notes.txt\" isn't an image, video, or audio format ForensicLens recognizes (see `forensiclens-cli formats`)"}}
 ```
 
-The codes are `bad_request` (not a multipart upload, no `file` field, an empty file), `unauthorized`, `payload_too_large`, `unsupported_media_type`, `use_async_endpoint`, `analysis_failed`, `job_not_found` (unknown, malformed, or expired id), `job_not_finished`, `job_failed`, `queue_full`, `persistence_failed`, `not_found`, and `internal_error`.
+The codes are `bad_request` (not a multipart upload, no `file` field, an empty file), `unauthorized`, `payload_too_large`, `unsupported_media_type`, `use_async_endpoint`, `analysis_failed`, `job_not_found` (unknown, malformed, or expired id), `job_not_finished`, `job_failed`, `queue_full`, `persistence_failed`, `not_found`, and `internal_error`. The batch endpoints add `batch_not_found`, `file_not_found`, `batch_full`, `cross_site_request` and `host_not_allowed`.
 
 ### Example requests
 
@@ -1092,7 +1096,7 @@ curl -H "X-API-Key: $FORENSICLENS_API_KEY" -F file=@photo.jpg http://127.0.0.1:8
 **This is not a hardened internet-facing service.** It has no TLS of its own, no rate limiting, and no access control beyond one optional shared key. It's meant for this machine or a trusted internal network:
 
 - **It listens on `127.0.0.1` by default.** Nothing beyond this machine can reach it until you pass `--host 0.0.0.0` (or publish the Docker port more widely).
-- **The API key is basic access control, not authentication.** When one is set (`FORENSICLENS_API_KEY`, or `--api-key-file` to keep it out of the process list), every request except `GET /health` must send it in `X-API-Key`, or gets `401`. It's a single shared secret, compared in constant time, and sent in the clear unless something in front adds TLS.
+- **The API key is basic access control, not authentication.** When one is set (`FORENSICLENS_API_KEY`, or `--api-key-file` to keep it out of the process list), every request except `GET /health` and the dashboard's page itself must send it in `X-API-Key`, or gets `401`. It's a single shared secret, compared in constant time, and sent in the clear unless something in front adds TLS.
 - **To serve other machines, put it behind your own reverse proxy and auth layer**, which terminates TLS, authenticates callers, limits request rates and sizes, and logs access. Don't expose it to the public internet directly.
 - **Nothing is retained by default.** An upload is written to a private directory (readable by the server's user only) under a random name, and deleted as soon as its analysis ends, whether it succeeded or not. A synchronous report exists only in its response. An asynchronous job's status and report are kept in memory for `--report-ttl` seconds after it finishes (15 minutes by default), then deleted, after which its id answers `404`. Whatever is left in the upload directory on shutdown is deleted too.
 - **Persistence is opt-in.** With `--persist-dir`, each upload and its report are also kept in `<dir>/<id>/` (`upload.<ext>` and `report.json`, where `<id>` is the job's id, or for a synchronous request the `X-ForensicLens-Persisted-ID` response header), and the server never deletes them. If that directory can't be written, the request or job fails with `persistence_failed` rather than quietly keeping nothing. In Docker, mount a volume the image's `forensiclens` user can write.
