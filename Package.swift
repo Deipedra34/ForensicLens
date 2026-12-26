@@ -356,6 +356,11 @@ let package = Package(
             name: "JobQueueTests",
             dependencies: ["JobQueue"],
             path: "Tests/JobQueueTests"
+        ),
+        .testTarget(
+            name: "BatchReviewTests",
+            dependencies: ["BatchReview", "ForensicLens", "JobQueue"],
+            path: "Tests/BatchReviewTests"
         )
     ]
 )
