@@ -6,8 +6,8 @@ import { element } from "./dom.js";
 /// The top of the batch page: which batch it is, when it expires, and
 /// where to drop files.
 export class BatchHeader {
-  /// `actions` holds `addFiles(files)`, `openBatch(id)`, `newBatch()` and
-  /// `dismissRefused()`.
+  /// `actions` holds `addFiles(files)`, `openBatch(id)`, `newBatch()`,
+  /// `exportBatch(format)` and `dismissRefused()`.
   constructor(actions) {
     this.actions = actions;
     this.picker = element("select", { id: "batch-picker", onchange: () => actions.openBatch(this.picker.value) });
@@ -22,7 +22,9 @@ export class BatchHeader {
         this.input.value = "";
       },
     });
-    this.exports = element("div", { class: "row" });
+    this.exports = element("div", { class: "row" },
+      element("button", { type: "button", onclick: () => actions.exportBatch("json") }, "Export JSON"),
+      element("button", { type: "button", onclick: () => actions.exportBatch("csv") }, "Export CSV"));
     this.node = element("div", {},
       element("section", { class: "card", "aria-label": "Batch" },
         element("div", { class: "row spread" },

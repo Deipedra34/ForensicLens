@@ -7,6 +7,7 @@
 
 import { api, APIError, setAPIKey } from "./api.js";
 import { BatchHeader, chooseBatch } from "./batch-view.js";
+import { announce, element } from "./dom.js";
 import { FilePage } from "./file-page.js";
 import { Filters } from "./filters.js";
 import { nextSort, OverviewTable } from "./table.js";
@@ -38,6 +39,7 @@ const header = new BatchHeader({
   },
   openBatch: (id) => { location.hash = `#/${id}`; },
   newBatch: () => attempt(async () => { location.hash = `#/${(await api.createBatch()).batch.id}`; }),
+  exportBatch: (format) => attempt(() => download(format)),
   dismissRefused: () => uploader.dismissRefused(),
 });
 
@@ -114,6 +116,16 @@ function askForKey() {
     }, { once: true });
   });
   return keyRequest;
+}
+
+/// Saves the whole batch, whatever the filters are, with every review.
+async function download(format) {
+  const { blob, name } = await api.exportFile(state.batchID, format);
+  const url = URL.createObjectURL(blob);
+  element("a", { href: url, download: name }).click();
+  // The browser may still be reading it right after the click.
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  announce(`Exported ${name}`);
 }
 
 // MARK: - Showing the batch
