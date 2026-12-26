@@ -1,3 +1,4 @@
+import BatchReview
 import Foundation
 import JobQueue
 
@@ -8,6 +9,9 @@ final class ServerContext: Sendable {
     let uploads: UploadStore
     let queue: JobQueue<AnalysisResult>
     let jobKinds = JobKinds()
+    /// The review dashboard's batches. Kept across restarts, like reports,
+    /// only when `--persist-dir` asked for it.
+    let batches: BatchStore
     /// Set only when `--persist-dir` asked for uploads and reports to be kept.
     let persistence: ReportPersistence?
 
@@ -16,6 +20,7 @@ final class ServerContext: Sendable {
         self.pipeline = pipeline
         self.uploads = uploads
         persistence = try configuration.persistDirectory.map { try ReportPersistence(directory: $0) }
+        batches = try BatchStore(maximumFiles: configuration.maxBatchFiles, storage: try persistence.map { try BatchPersistence(reports: $0) })
         queue = JobQueue(workerCount: configuration.workers, capacity: configuration.queueCapacity)
     }
 
@@ -30,11 +35,13 @@ final class ServerContext: Sendable {
     }
 
     /// Forgets every job that finished more than `reportTTL` seconds
-    /// before `now`, with its report, and returns their ids.
+    /// before `now`, with its report, and returns their ids. Batches whose
+    /// last file finished that long ago go too.
     @discardableResult
     func purgeExpiredJobs(now: Date = Date()) async -> [UUID] {
         let expired = await queue.purge(finishedBefore: now.addingTimeInterval(-configuration.reportTTL))
         await jobKinds.remove(expired)
+        await batches.purge(settledBefore: now.addingTimeInterval(-configuration.reportTTL))
         return expired
     }
 
