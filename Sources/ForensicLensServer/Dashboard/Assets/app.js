@@ -7,6 +7,7 @@
 
 import { api, APIError, setAPIKey } from "./api.js";
 import { BatchHeader, chooseBatch } from "./batch-view.js";
+import { nextSort, OverviewTable } from "./table.js";
 import { Uploader } from "./uploads.js";
 
 const $ = (id) => document.getElementById(id);
@@ -15,6 +16,8 @@ const state = {
   batchID: null,
   /// The last answer for the open batch.
   batch: null,
+  /// How the overview is sorted, as the API's query parameters.
+  query: { sort: "score", order: "desc" },
 };
 
 const uploader = new Uploader({
@@ -34,6 +37,14 @@ const header = new BatchHeader({
   dismissRefused: () => uploader.dismissRefused(),
 });
 
+const table = new OverviewTable({
+  open: () => {},
+  sort: (key) => {
+    state.query = nextSort(state.query, key);
+    refresh();
+  },
+});
+
 // MARK: - Errors and the API key
 
 function showMessage(text) {
@@ -51,6 +62,11 @@ async function attempt(action) {
     } catch (error) {
       if (error instanceof APIError && error.code === "unauthorized") {
         await askForKey();
+      } else if (error instanceof APIError && error.code === "batch_not_found" && state.batch) {
+        // It expired while it was open. `route` says so and moves on.
+        state.batch = null;
+        await route();
+        return;
       } else {
         showMessage(error.message);
         if (!(error instanceof APIError)) throw error;
@@ -61,10 +77,12 @@ async function attempt(action) {
 }
 
 let keyRequest = null;
+let keyWasGiven = false;
 
 /// Shows the key form; everyone waiting for a key shares one.
 function askForKey() {
   keyRequest ??= new Promise((resolve) => {
+    if (keyWasGiven) showMessage("The server didn't accept that key.");
     $("view").hidden = true;
     $("key-form").hidden = false;
     $("key-input").focus();
@@ -72,6 +90,8 @@ function askForKey() {
       event.preventDefault();
       setAPIKey($("key-input").value);
       $("key-input").value = "";
+      keyWasGiven = true;
+      showMessage("");
       $("key-form").hidden = true;
       $("view").hidden = false;
       keyRequest = null;
@@ -88,7 +108,7 @@ async function open(batchID) {
     state.batchID = batchID;
     state.batch = null;
   }
-  $("view").replaceChildren(header.node);
+  $("view").replaceChildren(header.node, table.node);
   await refresh();
 }
 
@@ -101,11 +121,12 @@ async function refresh() {
   const batchID = state.batchID;
   if (!batchID) return;
   await attempt(async () => {
-    const [batch, batches] = await Promise.all([api.batch(batchID, {}), api.batches()]);
+    const [batch, batches] = await Promise.all([api.batch(batchID, state.query), api.batches()]);
     if (batchID !== state.batchID) return;
     state.batch = batch;
     header.showBatches(batches, batchID);
     header.showBatch(batch);
+    table.show(batch, state.query);
   });
   if (batchID !== state.batchID) return;
   const unfinished = state.batch && state.batch.batch.finishedCount < state.batch.batch.fileCount;

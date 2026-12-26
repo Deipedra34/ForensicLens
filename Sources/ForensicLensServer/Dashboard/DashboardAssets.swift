@@ -21,6 +21,7 @@ struct DashboardAsset: Sendable {
         "format.js": script(PackageResources.format_js),
         "uploads.js": script(PackageResources.uploads_js),
         "batch-view.js": script(PackageResources.batch_view_js),
+        "table.js": script(PackageResources.table_js),
     ]
 
     private static func script(_ bytes: [UInt8]) -> DashboardAsset {

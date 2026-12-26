@@ -106,3 +106,16 @@ textarea { width: 100%; min-height: 80px; }
 .drop-zone.dragging { border-style: solid; border-color: var(--accent); }
 .drop-zone p { margin: 0 0 8px; }
 #batch-picker { max-width: 100%; }
+
+.table-scroll { overflow-x: auto; margin-bottom: 16px; }
+table { border-collapse: collapse; width: 100%; background: var(--surface); }
+caption { text-align: left; padding: 6px 0; color: var(--muted); }
+th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+tbody th { font-weight: 600; max-width: 320px; }
+button.sort { background: none; border: 0; padding: 0; font-weight: 600; white-space: nowrap; }
+.reason { color: var(--muted); max-width: 320px; overflow-wrap: anywhere; }
+.score { font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar { display: inline-block; vertical-align: middle; width: 80px; height: 8px; margin-left: 8px; border: 1px solid var(--control-border); border-radius: 4px; overflow: hidden; }
+.bar .fill { display: block; height: 100%; background: var(--accent); }
+.chips { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; }
+.chips li { border: 1px solid var(--control-border); border-radius: 10px; padding: 0 8px; font-size: 13px; overflow-wrap: anywhere; }

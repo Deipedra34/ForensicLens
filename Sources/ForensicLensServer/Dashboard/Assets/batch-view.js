@@ -56,6 +56,10 @@ export class BatchHeader {
   }
 
   showBatches(batches, current) {
+    // Replacing the options closes the list if it's open.
+    const next = JSON.stringify([batches, current]);
+    if (next === this.shownBatches) return;
+    this.shownBatches = next;
     this.picker.replaceChildren(...batches.map((batch) => {
       const started = new Date(batch.createdAt).toLocaleString();
       const files = `${batch.fileCount} file${batch.fileCount === 1 ? "" : "s"}`;

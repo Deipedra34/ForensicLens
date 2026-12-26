@@ -1,0 +1,82 @@
+// The overview: one row per file.
+
+import { announce, element } from "./dom.js";
+import { detectorTitle, fileStatusBadge, kindNames, reviewStatusBadge, scoreText } from "./format.js";
+
+export class OverviewTable {
+  /// `actions` holds `open(fileID)` and `sort(key)`.
+  constructor(actions) {
+    this.actions = actions;
+    this.shown = "";
+    this.caption = element("caption", {});
+    this.head = element("thead", {});
+    this.body = element("tbody", {});
+    this.node = element("div", { class: "table-scroll" }, element("table", { class: "overview" }, this.caption, this.head, this.body));
+  }
+
+  show(response, query) {
+    // Rebuilding the rows on every poll would lose the focus and any
+    // selected text, so it only happens when something changed.
+    const next = JSON.stringify([response.files, response.batch.fileCount, query]);
+    if (next === this.shown) return;
+    this.shown = next;
+
+    const focused = document.activeElement?.dataset?.focusKey;
+    const { files } = response;
+    const total = response.batch.fileCount;
+    this.caption.textContent = total === 0 ? "No files yet." : `${files.length} of ${total} file${total === 1 ? "" : "s"} shown`;
+    this.head.replaceChildren(this.header(query));
+    this.body.replaceChildren(...files.map((file) => this.row(file)));
+    if (focused) this.node.querySelector(`[data-focus-key="${CSS.escape(focused)}"]`)?.focus();
+  }
+
+  header(query) {
+    const sortable = (key, title) => {
+      const active = query.sort === key;
+      const arrow = active ? (query.order === "asc" ? "▲" : "▼") : "";
+      return element("th", { scope: "col", "aria-sort": active ? (query.order === "asc" ? "ascending" : "descending") : "none" },
+        element("button", { type: "button", class: "sort", "data-focus-key": `sort-${key}`, onclick: () => this.actions.sort(key) },
+          title, element("span", { "aria-hidden": "true" }, ` ${arrow}`)));
+    };
+    const plain = (title) => element("th", { scope: "col" }, title);
+    return element("tr", {}, sortable("name", "File"), plain("Type"), sortable("status", "Status"),
+      sortable("score", "Calibrated score"), plain("Detectors that fired"), plain("Review"));
+  }
+
+  row(file) {
+    return element("tr", {},
+      element("th", { scope: "row" },
+        element("button", { type: "button", class: "link", "data-focus-key": `open-${file.id}`, onclick: () => this.actions.open(file.id) }, file.name)),
+      element("td", {}, kindNames[file.kind] ?? "Unknown"),
+      element("td", {}, fileStatusBadge(file.status), file.error ? element("div", { class: "reason" }, file.error.message) : null),
+      element("td", {}, scoreCell(file)),
+      element("td", {}, firedDetectors(file)),
+      element("td", {}, reviewStatusBadge(file.review.status)));
+  }
+}
+
+/// The score with a bar as long as it is, and the verdict in words.
+export function scoreCell(file) {
+  const score = file.summary?.score;
+  return [
+    element("span", { class: "score" }, scoreText(file)),
+    score === undefined ? null : element("span", { class: "bar", "aria-hidden": "true" }, element("span", { class: "fill", style: { width: `${score}%` } })),
+    file.summary && score !== undefined ? element("div", { class: "muted" }, file.summary.verdict) : null,
+  ];
+}
+
+function firedDetectors(file) {
+  if (!file.summary) return "–";
+  const fired = file.summary.detectors.filter((detector) => detector.status === "flagged");
+  if (fired.length === 0) return element("span", { class: "muted" }, "None");
+  return element("ul", { class: "chips" }, fired.map((detector) => element("li", { title: detectorTitle(detector.name) }, detector.id)));
+}
+
+/// The next sort after clicking on column `key`: a new column starts in the
+/// order that's most useful for it, the same one turns around.
+export function nextSort(query, key) {
+  let order = key === "name" ? "asc" : "desc";
+  if (query.sort === key) order = query.order === "asc" ? "desc" : "asc";
+  announce(`Sorted by ${key}, ${order === "asc" ? "ascending" : "descending"}`);
+  return { ...query, sort: key, order };
+}
