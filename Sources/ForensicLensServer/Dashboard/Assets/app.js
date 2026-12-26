@@ -138,16 +138,19 @@ async function open(batchID, fileID) {
 }
 
 let timer = null;
+let latestRefresh = 0;
 
 /// Fetches the open batch and shows it, then again soon while files are
 /// being analyzed, and now and then after that to notice it expiring.
 async function refresh() {
   clearTimeout(timer);
+  // An answer that arrives after a newer request was made is out of date.
+  const run = ++latestRefresh;
   const batchID = state.batchID;
   if (!batchID) return;
   await attempt(async () => {
     const [batch, batches] = await Promise.all([api.batch(batchID, state.query), api.batches()]);
-    if (batchID !== state.batchID) return;
+    if (run !== latestRefresh) return;
     state.batch = batch;
     header.showBatches(batches, batchID);
     header.showBatch(batch);
@@ -155,7 +158,7 @@ async function refresh() {
     table.show(batch, state.query);
     if (state.fileID) await showFile(batch);
   });
-  if (batchID !== state.batchID) return;
+  if (run !== latestRefresh) return;
   const unfinished = state.batch && state.batch.batch.finishedCount < state.batch.batch.fileCount;
   clearTimeout(timer);
   timer = setTimeout(refresh, unfinished ? 1000 : 10000);

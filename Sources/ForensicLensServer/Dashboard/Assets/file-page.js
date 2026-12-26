@@ -3,7 +3,10 @@
 import { api } from "./api.js";
 import { detectorsCard, fileHeading, narrativeCard } from "./detail.js";
 import { element } from "./dom.js";
+import { Layers } from "./layers.js";
+import { createPicture } from "./picture.js";
 import { readReport } from "./report.js";
+import { Viewport } from "./stage.js";
 
 export class FilePage {
   /// `actions` holds `back()` and `open(fileID)`.
@@ -36,7 +39,16 @@ export class FilePage {
   }
 
   results(file, report) {
-    return [narrativeCard(report), detectorsCard(report)];
+    const parts = [narrativeCard(report), detectorsCard(report)];
+    if (file.kind === "image") parts.splice(1, 0, this.pictureCard(file, report));
+    return parts;
+  }
+
+  pictureCard(file, report) {
+    const layers = new Layers([report]);
+    const viewport = new Viewport();
+    return element("section", { class: "card", "aria-label": "Regions" }, element("h2", {}, "Where it was found"),
+      layers.toggles(), viewport.controls(), createPicture({ file, report, layers, viewport }));
   }
 
   navigation(file, files) {
