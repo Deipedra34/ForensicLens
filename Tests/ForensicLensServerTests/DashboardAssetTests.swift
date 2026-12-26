@@ -47,4 +47,29 @@ import VaporTesting
             }
         }
     }
+
+    @Test func noScriptTurnsTextIntoMarkupOrCode() throws {
+        let unsafe = ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment",
+                      "srcdoc", "eval(", "new Function", "javascript:"]
+        for (name, text) in try Self.sources {
+            for word in unsafe {
+                #expect(!text.contains(word), "\(name) uses \(word)")
+            }
+        }
+    }
+
+    @Test func nothingIsLoadedFromAnotherSite() throws {
+        for (name, text) in try Self.sources {
+            // The one address allowed is SVG's name, which is never fetched.
+            let rest = text.replacingOccurrences(of: "http://www.w3.org/2000/svg", with: "")
+            #expect(!rest.contains("http://") && !rest.contains("https://") && !rest.contains("@import") && !rest.contains("url("), "\(name)")
+        }
+    }
+
+    /// The copy exists because the server's build, unlike the demo's, can
+    /// only embed files from its own folder.
+    @Test func theImageReaderMatchesTheWebDemos() throws {
+        let demo = try String(contentsOf: Self.root.appendingPathComponent("web/pnm.js"), encoding: .utf8)
+        #expect(try Self.sources.first { $0.name == "pnm.js" }?.text == demo)
+    }
 }
