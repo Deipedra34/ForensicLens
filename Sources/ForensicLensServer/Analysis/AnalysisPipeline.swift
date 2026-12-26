@@ -1,5 +1,7 @@
 import Foundation
+import AudioForensics
 import ForensicLens
+import ForensicLensPlugins
 import ImageDecoding
 import VideoForensics
 
@@ -15,28 +17,40 @@ struct AnalysisPipeline: Sendable {
     let prnuReference: PRNUReferenceFingerprint?
     /// The environment the video and audio analyzers look FFmpeg up in.
     let environment: [String: String]
+    /// Plugin detectors, run and reported like the built-in ones.
+    let plugins: PluginSet
 
-    init(config: ForensicLensConfig, prnuReference: PRNUReferenceFingerprint? = nil,
+    init(config: ForensicLensConfig, prnuReference: PRNUReferenceFingerprint? = nil, plugins: PluginSet = .empty,
          environment: [String: String] = ProcessInfo.processInfo.environment) {
         self.config = config
         self.prnuReference = prnuReference
+        self.plugins = plugins
         self.environment = environment
     }
 
     /// Loads the config file at `configPath` (the defaults when it's
     /// missing) and, if it names one, builds the PRNU reference
-    /// fingerprint once for the whole server run.
-    static func load(configPath: String, environment: [String: String] = ProcessInfo.processInfo.environment) throws -> AnalysisPipeline {
+    /// fingerprint once for the whole server run. Plugins are loaded only
+    /// from `pluginsDirectory`, with the config's other `plugins:` settings.
+    static func load(configPath: String, pluginsDirectory: String? = nil, environment: [String: String] = ProcessInfo.processInfo.environment) throws -> AnalysisPipeline {
         let config = try ConfigLoader.load(contentsOfFile: configPath)
         let reference = try PRNUReferenceFingerprint.loadIfConfigured(config.prnu)
-        return AnalysisPipeline(config: config, prnuReference: reference, environment: environment)
+        var plugins = PluginSet.empty
+        if let pluginsDirectory {
+            var settings = try PluginsConfig.from(config)
+            settings.enabled = true
+            settings.directory = pluginsDirectory
+            plugins = PluginLoader.load(config: settings, environment: environment)
+        }
+        return AnalysisPipeline(config: config, prnuReference: reference, plugins: plugins, environment: environment)
     }
 
     /// Analyzes an image file and returns its report as JSON.
     func analyzeImage(at url: URL) throws -> Data {
         let bytes = try Data(contentsOf: url)
         let image = try ImageData.load([UInt8](bytes))
-        let report = ForensicLensEngine(config: config, prnuReference: prnuReference).run(on: image)
+        let report = ForensicLensEngine(config: config, prnuReference: prnuReference, additionalAnalyzers: plugins.imageAnalyzers(),
+                                        catalog: plugins.catalog()).run(on: image)
         return try Self.encode(report)
     }
 
@@ -58,7 +72,9 @@ struct AnalysisPipeline: Sendable {
     /// CLI does.
     func analyzeVideo(at url: URL) throws -> Data {
         do {
-            let analyzer = try VideoAnalyzer.make(config: config, environment: environment, prnuReference: prnuReference)
+            let analyzer = try VideoAnalyzer.make(config: config, environment: environment, prnuReference: prnuReference,
+                                                  extraFrameAnalyzers: plugins.frameAnalyzers(), extraAudioChecks: plugins.audioChecks(),
+                                                  catalog: plugins.catalog(adding: VideoDetectors.catalog))
             return try Self.encode(try analyzer.analyze(path: url.path))
         } catch VideoForensicsError.noVideoStream {
             return try analyzeAudio(at: url)
@@ -67,7 +83,8 @@ struct AnalysisPipeline: Sendable {
 
     /// Analyzes an audio file.
     func analyzeAudio(at url: URL) throws -> Data {
-        let analyzer = try AudioAnalyzer.make(config: config, environment: environment)
+        let analyzer = try AudioAnalyzer.make(config: config, environment: environment, extraChecks: plugins.audioChecks(),
+                                              catalog: plugins.catalog(adding: AudioDetectors.catalog))
         return try Self.encode(try analyzer.analyze(path: url.path))
     }
 

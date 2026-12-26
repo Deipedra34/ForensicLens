@@ -394,7 +394,7 @@ package.targets += [
         name: "ForensicLensServer",
         dependencies: [
             .product(name: "Vapor", package: "vapor"),
-            "ForensicLens", "ImageDecoding", "VideoForensics", "AudioForensics", "JobQueue",
+            "ForensicLens", "ImageDecoding", "VideoForensics", "AudioForensics", "JobQueue", "ForensicLensPlugins",
         ],
         path: "Sources/ForensicLensServer"
     ),

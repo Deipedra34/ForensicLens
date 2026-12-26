@@ -35,6 +35,11 @@ public struct ServerConfiguration: Sendable, Equatable {
     /// defaults.
     public var configPath: String = "forensiclens.yaml"
 
+    /// The plugins directory to load detectors from. Plugins are native
+    /// code, so the server loads none unless it's told where they are; the
+    /// CLI's default locations (and `FORENSICLENS_PLUGINS`) aren't used.
+    public var pluginsDirectory: String?
+
     public init() {}
 
     /// What the command line asked for.
@@ -103,6 +108,7 @@ public struct ServerConfiguration: Sendable, Equatable {
         }
         configuration.workDirectory = values["--work-dir"]
         configuration.persistDirectory = values["--persist-dir"]
+        configuration.pluginsDirectory = values["--plugins"]
         if let configPath = values["--config"] {
             configuration.configPath = configPath
         }
@@ -131,6 +137,7 @@ public struct ServerConfiguration: Sendable, Equatable {
         Option(name: "--work-dir", variable: "FORENSICLENS_WORK_DIR", help: "Where uploads are kept while analyzed (default: a new temporary directory)."),
         Option(name: "--persist-dir", variable: "FORENSICLENS_PERSIST_DIR", help: "Also keep every upload and report here, never deleted (default: off, nothing is retained)."),
         Option(name: "--config", variable: "FORENSICLENS_CONFIG", help: "Analysis config file (default forensiclens.yaml; defaults if missing)."),
+        Option(name: "--plugins", variable: "FORENSICLENS_SERVER_PLUGINS", help: "Load third-party detectors from this directory (default: off). Install only plugins you trust."),
     ]
 
     /// The `--help` text.

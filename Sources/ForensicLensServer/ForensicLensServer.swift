@@ -23,6 +23,9 @@ public enum ForensicLensServer {
         // The health check stays open, so a container healthcheck or load
         // balancer needs no key; it reveals nothing beyond the version.
         let context = try await makeContext(configuration: configuration, environment: environment)
+        for line in context.pipeline.plugins.logLines {
+            app.logger.notice("\(line)")
+        }
         app.get("health") { _ async -> HealthResponse in
             HealthResponse(status: "ok", version: ForensicLensVersion.current, queue: await context.queue.statistics())
         }
@@ -36,7 +39,7 @@ public enum ForensicLensServer {
     }
 
     private static func makeContext(configuration: ServerConfiguration, environment: [String: String]) async throws -> ServerContext {
-        let pipeline = try AnalysisPipeline.load(configPath: configuration.configPath, environment: environment)
+        let pipeline = try AnalysisPipeline.load(configPath: configuration.configPath, pluginsDirectory: configuration.pluginsDirectory, environment: environment)
         let uploads = try UploadStore(parent: configuration.workDirectory)
         return try ServerContext(configuration: configuration, pipeline: pipeline, uploads: uploads)
     }
