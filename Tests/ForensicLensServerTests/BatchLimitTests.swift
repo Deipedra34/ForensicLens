@@ -37,4 +37,26 @@ import VaporTesting
             #expect(TestFiles.uploadsLeft(in: context).isEmpty)
         }
     }
+
+    @Test func aFullQueueRefusesTheFileAndLeavesTheBatchAsItWas() async throws {
+        var configuration = ServerConfiguration.forTests()
+        configuration.workers = 1
+        configuration.queueCapacity = 0
+        try await withServer(configuration) { client, context in
+            let gate = Gate()
+            _ = try await context.queue.submit {
+                await gate.wait()
+                return AnalysisResult(kind: .image, report: Data())
+            }
+            let id = try await client.createBatch()
+            let upload = MultipartUpload(filename: "a.ppm", bytes: TestFiles.smallImage())
+            let refused = try await client.upload(upload, to: "batches/\(id)/files")
+            await gate.open()
+            #expect(refused.status == .serviceUnavailable)
+            #expect(refused.apiError?.code == "queue_full")
+            #expect(refused.headers.first(name: .retryAfter) != nil)
+            #expect(try await client.batch(id).files.isEmpty)
+            #expect(TestFiles.uploadsLeft(in: context).isEmpty)
+        }
+    }
 }
