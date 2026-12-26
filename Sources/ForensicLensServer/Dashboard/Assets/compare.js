@@ -10,6 +10,7 @@ import { createPicture } from "./picture.js";
 import { readReport } from "./report.js";
 import { Viewport } from "./stage.js";
 import { scoreCell } from "./table.js";
+import { createTimeline } from "./timeline.js";
 
 export class ComparePage {
   /// `actions` holds `back()` and `open(fileID)`.
@@ -65,7 +66,9 @@ export class ComparePage {
 
   rows(columns) {
     const row = (title, cell) => element("tr", {}, element("th", { scope: "row" }, title), columns.map((column) => element("td", {}, cell(column))));
+    const hasTimelines = columns.some(({ report }) => report.timeline);
     return [
+      hasTimelines ? row("Timeline", ({ report }) => (report.timeline ? createTimeline(report) : element("span", { class: "muted" }, "Not a video or a recording"))) : null,
       row("Type", ({ file }) => kindNames[file.kind] ?? "Unknown"),
       row("Calibrated score", ({ file }) => scoreCell(file)),
       row("Review", ({ file }) => [reviewStatusBadge(file.review.status), file.review.note ? element("div", { class: "reason" }, file.review.note) : null]),
