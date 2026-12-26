@@ -41,4 +41,24 @@ import VaporTesting
             #expect(batch.files.first?.summary?.detectors.count == batch.detectors.count)
         }
     }
+
+    @Test func oneCorruptFileDoesNotAffectTheOthers() async throws {
+        try await withServer { client, context in
+            let id = try await client.createBatch()
+            try await client.addFile("1.ppm", TestFiles.smallImage(seed: 1), to: id)
+            let corrupt = try await client.addFile("2.ppm", TestFiles.corruptImage, to: id)
+            try await client.addFile("3.ppm", TestFiles.smallImage(seed: 3), to: id)
+
+            let files = try await client.waitForBatch(id, query: "sort=name&order=asc").files
+            #expect(files.map(\.status) == [.complete, .failed, .complete])
+            #expect(files[1].error?.code == "analysis_failed")
+            let message = try #require(files[1].error?.message)
+            #expect(!message.isEmpty)
+            #expect(!message.contains(context.uploads.directory.path), "the message shows the server's own paths")
+
+            let report = try await client.sendRequest(.GET, "batches/\(id)/files/\(corrupt.id)/report")
+            #expect(report.status == .conflict)
+            #expect(report.apiError?.code == "job_failed")
+        }
+    }
 }
