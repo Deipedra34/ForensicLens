@@ -1155,6 +1155,32 @@ Everything works from the keyboard. In a picture, `+` and `-` zoom, the arrow ke
 
 Pictures are shown from the files you picked, in the browser's memory, because the server deletes its copy after the analysis. After reloading the page, a file's page offers to pick the file again. That only opens it in the browser and doesn't upload it.
 
+### Exporting
+
+*Export JSON* and *Export CSV* download the whole batch with every decision and note. The JSON has each file's full report, with the review next to it. The CSV has one row per file: name, type, status, calibrated score, verdict, detectors that fired, checks that didn't apply, error, review status, note, and when it was reviewed.
+
+In the CSV, a cell that a spreadsheet could run as a formula (starting with `=`, `+`, `-` or `@`) gets a leading apostrophe, so a file named `=HYPERLINK(...)` stays text.
+
+### Batches from a script
+
+The page uses ordinary endpoints, described in [`openapi.yaml`](openapi.yaml):
+
+| Method and path | What it does |
+|---|---|
+| `POST /batches`, `GET /batches` | Starts a batch, or lists them. |
+| `POST /batches/{id}/files` | Adds one file, in a `multipart/form-data` field named `file`. `409` when the batch is full, `503` when the queue is. |
+| `GET /batches/{id}` | The files with their status, score, detectors and review. Takes `sort` (`score`, `name`, `status`), `order` (`asc`, `desc`), `kind`, `minScore`, `maxScore` and `detector`. |
+| `GET /batches/{id}/files/{fileID}/report` | One file's full report. |
+| `PUT /batches/{id}/files/{fileID}/review` | Records `{"status": "cleared", "note": "..."}`. The other statuses are `unreviewed` and `needsAttention`. |
+| `GET /batches/{id}/export` | The export, with `format=json` or `format=csv`, and the same sorting and filtering. |
+
+```bash
+batch=$(curl -s -X POST http://127.0.0.1:8080/batches | python3 -c 'import json, sys; print(json.load(sys.stdin)["batch"]["id"])')
+curl -F file=@photo.jpg "http://127.0.0.1:8080/batches/$batch/files"
+curl "http://127.0.0.1:8080/batches/$batch?sort=score&order=desc"
+curl -o batch.csv "http://127.0.0.1:8080/batches/$batch/export?format=csv"
+```
+
 ## Plugin API
 
 Third-party detectors can be added without changing ForensicLens. A plugin is a shared library (`.dylib` on macOS, `.so` on Linux) with a JSON manifest next to it. It provides one or more detectors. Each detector receives decoded pixels or audio plus metadata, and returns a finding with the same shape as a built-in check's: a score, a summary, and indicators that can point at regions of an image or stretches of a recording. Plugin findings go through the same calibrated confidence, plain-language narrative, HTML overlays and video/audio timeline as the built-in ones. The manifest supplies each detector's wording and calibration.
