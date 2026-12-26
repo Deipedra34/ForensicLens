@@ -7,6 +7,7 @@ import Vapor
 /// - `POST /batches` starts a batch, `GET /batches` lists them.
 /// - `POST /batches/{id}/files` adds one file and queues its analysis.
 /// - `GET /batches/{id}` returns the files, sorted and filtered.
+/// - `GET /batches/{id}/files/{fileID}/report` returns one file's report.
 ///
 /// Files are uploaded one request at a time, so the size limit applies to
 /// each and a large batch is never in memory all at once.
@@ -19,6 +20,7 @@ struct BatchesController: Sendable {
         routes.get("batches", use: list)
         routes.get("batches", ":id", use: show)
         routes.on(.POST, "batches", ":id", "files", body: .collect(maxSize: maxSize), use: addFile)
+        routes.get("batches", ":id", "files", ":fileID", "report", use: report)
     }
 
     @Sendable
@@ -52,6 +54,23 @@ struct BatchesController: Sendable {
         return response
     }
 
+    /// A file's report, exactly as `GET /jobs/{id}/report` returns it, but
+    /// for as long as the batch exists rather than the job.
+    @Sendable
+    func report(_ request: Request) async throws -> Response {
+        let file = try await file(for: request, in: batch(for: request))
+        if let failure = file.failure {
+            throw APIError(status: .conflict, code: "job_failed", message: "the file has no report: \(failure.message)")
+        }
+        guard file.status.isFinished else {
+            throw APIError(status: .conflict, code: "job_not_finished", message: "the file is still \(file.status.rawValue)")
+        }
+        guard let kind = file.kind.flatMap({ MediaKind(rawValue: $0.rawValue) }), let report = try await context.batches.report(for: file.id) else {
+            throw APIError(status: .notFound, code: "file_not_found", message: "the file's report is no longer there")
+        }
+        return AnalyzeController.reportResponse(report, kind: kind)
+    }
+
     // MARK: - Helpers
 
     private var timeToLive: TimeInterval? {
@@ -71,6 +90,15 @@ struct BatchesController: Sendable {
     private func batch(for request: Request) async throws -> ReviewBatch {
         let id = try Self.batchID(of: request)
         return try await Self.reportingErrors { try await context.batches.batch(id) }
+    }
+
+    /// The file named in the path, or a 404.
+    private func file(for request: Request, in batch: ReviewBatch) throws -> BatchFile {
+        let text = request.parameters.get("fileID") ?? ""
+        guard let id = UUID(uuidString: text), let file = batch.file(id) else {
+            throw APIError(status: .notFound, code: "file_not_found", message: "no file \"\(text)\" in this batch")
+        }
+        return file
     }
 
     private static func batchID(of request: Request) throws -> UUID {
