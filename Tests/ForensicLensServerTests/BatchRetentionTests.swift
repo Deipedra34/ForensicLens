@@ -33,7 +33,12 @@ import VaporTesting
     @Test func housekeepingExpiresBatchesByItself() async throws {
         var configuration = ServerConfiguration.forTests()
         configuration.reportTTL = 1
-        try await withServer(configuration) { client, _ in
+        try await withApp(configure: { app in
+            try await ForensicLensServer.configure(app, configuration: configuration)
+        }) { app in
+            // The test client alone doesn't start what runs beside the server.
+            try await app.asyncBoot()
+            let client = try app.testing()
             let id = try await client.createBatch()
             let deadline = Date().addingTimeInterval(30)
             while try await client.sendRequest(.GET, "batches/\(id)").status != .notFound {
