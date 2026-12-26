@@ -5,7 +5,10 @@ import { api } from "./api.js";
 import { hasScore } from "./detail.js";
 import { element } from "./dom.js";
 import { detectorStatusBadge, detectorTitle, formatNumber, kindNames, reviewStatusBadge } from "./format.js";
+import { Layers } from "./layers.js";
+import { createPicture } from "./picture.js";
 import { readReport } from "./report.js";
+import { Viewport } from "./stage.js";
 import { scoreCell } from "./table.js";
 
 export class ComparePage {
@@ -29,7 +32,7 @@ export class ComparePage {
       element("nav", { class: "row page-nav", "aria-label": "Files" },
         element("button", { type: "button", onclick: () => this.actions.back() }, "Back to the batch")),
       element("h2", { tabindex: "-1", id: "compare-title" }, `Comparing ${files.length} files`),
-      ...this.parts(columns));
+      ...this.parts(columns).filter((part) => part !== null));
     if (isNew) document.getElementById("compare-title")?.focus();
   }
 
@@ -38,11 +41,26 @@ export class ComparePage {
   }
 
   parts(columns) {
-    return [element("div", { class: "table-scroll" }, element("table", { class: "comparison" },
+    const pictures = this.pictures(columns);
+    return [pictures.controls, element("div", { class: "table-scroll" }, element("table", { class: "comparison" },
       element("thead", {}, element("tr", {}, element("td", {}),
         columns.map(({ file }) => element("th", { scope: "col" },
           element("button", { type: "button", class: "link", onclick: () => this.actions.open(file.id) }, file.name))))),
-      element("tbody", {}, this.rows(columns))))];
+      element("tbody", {}, pictures.row, this.rows(columns))))];
+  }
+
+  /// The images' row. They share a viewport and layers, so zooming, moving
+  /// or hiding a detector in one does the same in all of them.
+  pictures(columns) {
+    const images = columns.filter(({ file }) => file.kind === "image");
+    if (images.length === 0) return { controls: null, row: null };
+    const layers = new Layers(images.map(({ report }) => report));
+    const viewport = new Viewport();
+    return {
+      controls: element("div", {}, layers.toggles(), viewport.controls()),
+      row: element("tr", {}, element("th", { scope: "row" }, "Picture"), columns.map(({ file, report }) =>
+        element("td", {}, file.kind === "image" ? createPicture({ file, report, layers, viewport }) : element("span", { class: "muted" }, "Not an image")))),
+    };
   }
 
   rows(columns) {
