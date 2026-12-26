@@ -172,3 +172,7 @@ form .row p { margin: 0; }
 .comparison th[scope="row"], .comparison thead td { position: sticky; left: 0; background: var(--surface); min-width: 160px; z-index: 1; }
 .comparison th[scope="col"], .comparison tbody td { min-width: 260px; }
 #compare-title:focus { outline: none; }
+/* The same share for every column, so pictures come out the same size. */
+.comparison th[scope="col"] { width: 40%; }
+.filters { margin-bottom: 14px; }
+.detector .badge { margin-left: 8px; }
