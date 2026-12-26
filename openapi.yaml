@@ -11,6 +11,10 @@ info:
     `GET /jobs/{id}` and fetch `GET /jobs/{id}/report`); images may use that
     flow too.
 
+    Batches (`/batches`) group files for review: the dashboard at
+    `/dashboard` is built on them. Every file still goes through the same
+    job queue.
+
     Reports are exactly what `forensiclens-cli report <file> --json` prints
     for the same file and configuration.
 
@@ -170,6 +174,240 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /batches:
+    get:
+      operationId: listBatches
+      summary: Every review batch, newest first
+      responses:
+        "200":
+          description: The batches, without their files.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [batches]
+                properties:
+                  batches:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BatchOverview"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createBatch
+      summary: Start an empty review batch
+      responses:
+        "201":
+          description: The new batch.
+          headers:
+            Location:
+              description: The batch's URL.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Batch"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /batches/{id}:
+    get:
+      operationId: getBatch
+      summary: A batch's files, sorted and filtered
+      parameters:
+        - $ref: "#/components/parameters/BatchID"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Order"
+        - $ref: "#/components/parameters/Kind"
+        - $ref: "#/components/parameters/MinScore"
+        - $ref: "#/components/parameters/MaxScore"
+        - $ref: "#/components/parameters/Detector"
+      responses:
+        "200":
+          description: The batch and the files that match.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Batch"
+        "400":
+          $ref: "#/components/responses/BadQuery"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/BatchNotFound"
+  /batches/{id}/files:
+    post:
+      operationId: addBatchFile
+      summary: Add one file to a batch and queue its analysis
+      description: |
+        One file per request, each up to --max-upload-mb. A file that isn't a
+        recognized format is still added, already `failed` with the reason in
+        `error`, and doesn't affect the others.
+      parameters:
+        - $ref: "#/components/parameters/BatchID"
+      requestBody:
+        $ref: "#/components/requestBodies/Upload"
+      responses:
+        "202":
+          description: The file, as it is in the batch now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchFile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/BatchNotFound"
+        "409":
+          description: "`batch_full`: the batch has as many files as this server accepts in one (--max-batch-files)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          description: "`queue_full`: every worker is busy and the queue is at capacity. The file wasn't added; send it again after the delay given."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /batches/{id}/files/{fileID}/report:
+    get:
+      operationId: getBatchFileReport
+      summary: One file's report, for as long as the batch exists
+      parameters:
+        - $ref: "#/components/parameters/BatchID"
+        - $ref: "#/components/parameters/FileID"
+      responses:
+        "200":
+          description: The report.
+          headers:
+            X-ForensicLens-Media-Kind:
+              $ref: "#/components/headers/MediaKind"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/BatchNotFound"
+        "409":
+          description: "`job_not_finished` or `job_failed`, as for /jobs/{id}/report."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /batches/{id}/files/{fileID}/review:
+    put:
+      operationId: reviewBatchFile
+      summary: Record the reviewer's decision about a file
+      description: |
+        Replaces any earlier decision. It's stored apart from the analysis
+        and never changes the file's report or score.
+      parameters:
+        - $ref: "#/components/parameters/BatchID"
+        - $ref: "#/components/parameters/FileID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  $ref: "#/components/schemas/ReviewStatus"
+                note:
+                  type: string
+                  maxLength: 2000
+      responses:
+        "200":
+          description: The decision as recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [review]
+                properties:
+                  review:
+                    $ref: "#/components/schemas/Review"
+        "400":
+          description: "`bad_request`: not JSON, an unknown status, or a note that's too long."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/BatchNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /batches/{id}/export:
+    get:
+      operationId: exportBatch
+      summary: Download a batch with its reviews and notes
+      parameters:
+        - $ref: "#/components/parameters/BatchID"
+        - name: format
+          in: query
+          description: |
+            json holds every file's full report; csv has one row per file.
+            CSV cells a spreadsheet could run as a formula start with an
+            apostrophe.
+          schema:
+            type: string
+            enum: [json, csv]
+            default: json
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Order"
+        - $ref: "#/components/parameters/Kind"
+        - $ref: "#/components/parameters/MinScore"
+        - $ref: "#/components/parameters/MaxScore"
+        - $ref: "#/components/parameters/Detector"
+      responses:
+        "200":
+          description: The export, as an attachment. Sorted by name unless asked otherwise.
+          content:
+            application/json:
+              schema:
+                type: object
+            text/csv:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadQuery"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/BatchNotFound"
 components:
   securitySchemes:
     apiKey:
@@ -180,6 +418,63 @@ components:
         Required on every endpoint except /health when the server was started
         with an API key (FORENSICLENS_API_KEY or --api-key-file).
   parameters:
+    BatchID:
+      name: id
+      in: path
+      required: true
+      description: The batch id POST /batches returned.
+      schema:
+        type: string
+        format: uuid
+    FileID:
+      name: fileID
+      in: path
+      required: true
+      description: The file's id in the batch, which is also its job's id.
+      schema:
+        type: string
+        format: uuid
+    Sort:
+      name: sort
+      in: query
+      description: Files without a score come last when sorting by score, in either order.
+      schema:
+        type: string
+        enum: [score, name, status]
+        default: score
+    Order:
+      name: order
+      in: query
+      schema:
+        type: string
+        enum: [asc, desc]
+        default: desc
+    Kind:
+      name: kind
+      in: query
+      schema:
+        $ref: "#/components/schemas/MediaKind"
+    MinScore:
+      name: minScore
+      in: query
+      description: Leaves out files without a score, as maxScore does.
+      schema:
+        type: number
+        minimum: 0
+        maximum: 100
+    MaxScore:
+      name: maxScore
+      in: query
+      schema:
+        type: number
+        minimum: 0
+        maximum: 100
+    Detector:
+      name: detector
+      in: query
+      description: Only files this detector flagged, by its id (e.g. clone).
+      schema:
+        type: string
     JobID:
       name: id
       in: path
@@ -243,6 +538,26 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    BadQuery:
+      description: "`bad_request`: a query parameter isn't valid."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: |
+        `cross_site_request`: another website made the browser send a request that changes something.
+        `host_not_allowed`: no API key is configured, and the request was addressed to a host name other than localhost, an IP address, or --host.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BatchNotFound:
+      description: "`batch_not_found`: no such batch, or it expired. `file_not_found`: no such file in it."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     InternalError:
       description: "`persistence_failed` (--persist-dir couldn't be written) or `internal_error`."
       content:
@@ -263,6 +578,136 @@ components:
         Its fields are documented in README.md, "Confidence Scoring and
         Reports", and follow the library's Codable types.
       additionalProperties: true
+    BatchOverview:
+      type: object
+      required: [id, createdAt, fileCount, finishedCount, reviewedCount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: |
+            When the batch is deleted with its reports and reviews:
+            --report-ttl after its last file finished. Missing while a file is
+            unfinished, and with --persist-dir, which keeps batches.
+        fileCount:
+          type: integer
+        finishedCount:
+          type: integer
+          description: Files whose analysis ended, successfully or not.
+        reviewedCount:
+          type: integer
+    Batch:
+      type: object
+      required: [batch, limits, detectors, files]
+      properties:
+        batch:
+          $ref: "#/components/schemas/BatchOverview"
+        limits:
+          type: object
+          required: [maxFiles, maxUploadBytes]
+          properties:
+            maxFiles:
+              type: integer
+            maxUploadBytes:
+              type: integer
+        detectors:
+          type: array
+          description: Every detector that ran on any of the batch's files.
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/BatchFile"
+    BatchFile:
+      type: object
+      required: [id, name, size, status, submittedAt, review]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: The uploaded file's name. Untrusted; escape it for wherever you show it.
+        kind:
+          $ref: "#/components/schemas/MediaKind"
+        size:
+          type: integer
+        status:
+          type: string
+          enum: [queued, running, complete, failed]
+        submittedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        summary:
+          $ref: "#/components/schemas/AnalysisSummary"
+        error:
+          type: object
+          description: Why the file failed; only when it did.
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+        review:
+          $ref: "#/components/schemas/Review"
+    AnalysisSummary:
+      type: object
+      required: [verdict, detectors]
+      properties:
+        score:
+          type: number
+          description: |
+            The calibrated confidence score, 0 to 100: a supporting signal,
+            not a verdict. Missing when no detector could assess the file.
+        verdict:
+          type: string
+        detectors:
+          type: array
+          items:
+            type: object
+            required: [id, name, status, score]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              status:
+                type: string
+                enum: [flagged, clean, notApplicable, notAssessed, failed]
+              score:
+                type: number
+    ReviewStatus:
+      type: string
+      enum: [unreviewed, cleared, needsAttention]
+    Review:
+      type: object
+      required: [status, note]
+      properties:
+        status:
+          $ref: "#/components/schemas/ReviewStatus"
+        note:
+          type: string
+          description: Untrusted; escape it for wherever you show it.
+        updatedAt:
+          type: string
+          format: date-time
     JobStatus:
       type: object
       required: [id, status, submittedAt, statusURL]
@@ -344,7 +789,9 @@ components:
                 not_found, payload_too_large, unsupported_media_type,
                 use_async_endpoint, analysis_failed, job_not_found,
                 job_not_finished, job_failed, queue_full,
-                persistence_failed, internal_error.
+                persistence_failed, internal_error, batch_not_found,
+                file_not_found, batch_full, cross_site_request,
+                host_not_allowed.
               example: unsupported_media_type
             message:
               type: string
