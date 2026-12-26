@@ -2,11 +2,13 @@
 // detector goes in through textContent, never as HTML; the page's security
 // policy makes the browser refuse anything else.
 //
-// The address says what's shown: #/<batch> or #/<batch>/file/<file>. So the browser's back button
+// The address says what's shown: #/<batch>, #/<batch>/file/<file> or
+// #/<batch>/compare/<file>,<file>. So the browser's back button
 // works, and a page can be reloaded.
 
 import { api, APIError, setAPIKey } from "./api.js";
 import { BatchHeader, chooseBatch } from "./batch-view.js";
+import { ComparePage } from "./compare.js";
 import { announce, element } from "./dom.js";
 import { FilePage } from "./file-page.js";
 import { Filters } from "./filters.js";
@@ -19,6 +21,8 @@ const state = {
   batchID: null,
   /// The file whose page is open, if one is.
   fileID: null,
+  /// The files being compared, if any are.
+  compared: [],
   /// The last answer for the open batch.
   batch: null,
   /// How the overview is sorted and filtered, as the API's query parameters.
@@ -45,7 +49,7 @@ const header = new BatchHeader({
 
 const table = new OverviewTable({
   open: (file) => { location.hash = `#/${state.batchID}/file/${file}`; },
-  compare: () => {},
+  compare: (files) => { location.hash = `#/${state.batchID}/compare/${files.join(",")}`; },
   sort: (key) => {
     state.query = nextSort(state.query, key);
     refresh();
@@ -56,6 +60,11 @@ const filePage = new FilePage({
   back: () => { location.hash = `#/${state.batchID}`; },
   open: (file) => { location.hash = `#/${state.batchID}/file/${file}`; },
   changed: () => refresh(),
+});
+
+const comparePage = new ComparePage({
+  back: () => { location.hash = `#/${state.batchID}`; },
+  open: (file) => { location.hash = `#/${state.batchID}/file/${file}`; },
 });
 
 const filters = new Filters((filter) => {
@@ -131,7 +140,7 @@ async function download(format) {
 
 // MARK: - Showing the batch
 
-async function open(batchID, fileID) {
+async function open(batchID, fileID, compared) {
   if (state.batchID !== batchID) {
     state.batchID = batchID;
     state.batch = null;
@@ -140,8 +149,13 @@ async function open(batchID, fileID) {
   }
   const returning = state.fileID && !fileID ? state.fileID : null;
   state.fileID = fileID ?? null;
+  state.compared = compared;
   filePage.forget();
-  if (fileID) {
+  comparePage.forget();
+  if (compared.length > 0) {
+    comparePage.node.replaceChildren();
+    $("view").replaceChildren(comparePage.node);
+  } else if (fileID) {
     filePage.node.replaceChildren();
     $("view").replaceChildren(filePage.node);
   } else {
@@ -171,7 +185,7 @@ async function refresh() {
     header.showBatch(batch);
     filters.showDetectors(batch.detectors);
     table.show(batch, state.query);
-    if (state.fileID) await showFile(batch);
+    if (state.fileID || state.compared.length > 0) await showPage(batch);
   });
   if (run !== latestRefresh) return;
   const unfinished = state.batch && state.batch.batch.finishedCount < state.batch.batch.fileCount;
@@ -179,9 +193,15 @@ async function refresh() {
   timer = setTimeout(refresh, unfinished ? 1000 : 10000);
 }
 
-/// The open file comes from the whole batch: the filters may hide it.
-async function showFile(shown) {
+/// The open files come from the whole batch: the filters may hide them.
+async function showPage(shown) {
   const { files } = Object.keys(state.query).length > 2 ? await api.batch(state.batchID, { sort: state.query.sort, order: state.query.order }) : shown;
+  if (state.compared.length > 0) {
+    const compared = state.compared.map((id) => files.find((file) => file.id === id)).filter((file) => file?.status === "complete");
+    if (compared.length >= 2) await comparePage.show(state.batchID, compared);
+    else showMessage("There are fewer than two analyzed files to compare here.");
+    return;
+  }
   const file = files.find(({ id }) => id === state.fileID);
   if (!file) {
     showMessage("That file isn't in this batch.");
@@ -199,7 +219,8 @@ async function route() {
       if (batchID) showMessage("That batch is gone: it expired, or the server was restarted. Showing another one.");
       history.replaceState(null, "", `#/${id}`);
     }
-    await open(id, id === batchID && page === "file" ? argument : null);
+    const sameBatch = id === batchID;
+    await open(id, sameBatch && page === "file" ? argument : null, sameBatch && page === "compare" ? (argument ?? "").split(",") : []);
   });
 }
 

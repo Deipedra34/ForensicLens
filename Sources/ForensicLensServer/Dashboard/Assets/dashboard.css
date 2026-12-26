@@ -168,3 +168,7 @@ code { font-size: 13px; color: var(--muted); font-weight: normal; }
 .choices { border: 1px solid var(--border); border-radius: 6px; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 6px 20px; }
 #review-note { margin: 4px 0 10px; }
 form .row p { margin: 0; }
+
+.comparison th[scope="row"], .comparison thead td { position: sticky; left: 0; background: var(--surface); min-width: 160px; z-index: 1; }
+.comparison th[scope="col"], .comparison tbody td { min-width: 260px; }
+#compare-title:focus { outline: none; }
