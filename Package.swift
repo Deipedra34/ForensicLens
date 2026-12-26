@@ -262,6 +262,16 @@ let package = Package(
             path: "Sources/JobQueue"
         ),
 
+        // The state behind the server's review dashboard: which files a
+        // batch holds, how far each has got, what the reviewer decided, and
+        // sorting, filtering and exporting them. No HTTP and no analysis of
+        // its own, so all of it is tested without a server.
+        .target(
+            name: "BatchReview",
+            dependencies: ["ForensicLens", "JobQueue"],
+            path: "Sources/BatchReview"
+        ),
+
         // MARK: - Benchmark JSON schema
         //
         // The `BenchmarkResult` / `BenchmarkReport` Codable model shared by
