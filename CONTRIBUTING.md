@@ -20,6 +20,9 @@ Both should work offline, on macOS or Linux, with no extra setup. The test suite
 - `Sources/ForensicLens`: the actual forensics library. The `Analyzer` protocol, the three analyzers, scoring, and config.
 - `Sources/BatchProcessing`: directory scanning, per-file fault isolation, and the bounded concurrent runner shared by `batch` and `forensiclens-eval`.
 - `Sources/forensiclens-cli`: the command-line tool.
+- `Sources/ForensicLensServer`: the REST API and the review dashboard. The dashboard's page is plain HTML, CSS and JavaScript in `Dashboard/Assets`, embedded in the executable with no frontend build step. A new file there also goes into the list in `DashboardAssets.swift`. Insert text only through `dom.js`, never as HTML.
+- `Sources/BatchReview`: the dashboard's batches and review decisions, sorting, filtering and exports, with no HTTP.
+- `Sources/JobQueue`: the server's job queue.
 - `Sources/forensiclens-eval`: measures precision/recall/F1 against a labeled dataset you supply locally (see "Evaluation" in the README).
 - `Sources/forensiclens-benchmark`: backs `scripts/benchmark/run.sh`.
 
