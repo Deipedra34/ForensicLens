@@ -32,6 +32,11 @@ struct BatchFileResponse: Content, Equatable {
     }
 }
 
+/// The body of a `PUT .../review` answer: the decision as it was recorded.
+struct ReviewResponse: Content, Equatable {
+    var review: Review
+}
+
 /// A batch without its files, for the list of batches.
 struct BatchOverviewResponse: Content, Equatable {
     var id: UUID

@@ -8,6 +8,7 @@ import Vapor
 /// - `POST /batches/{id}/files` adds one file and queues its analysis.
 /// - `GET /batches/{id}` returns the files, sorted and filtered.
 /// - `GET /batches/{id}/files/{fileID}/report` returns one file's report.
+/// - `PUT /batches/{id}/files/{fileID}/review` records the reviewer's decision.
 ///
 /// Files are uploaded one request at a time, so the size limit applies to
 /// each and a large batch is never in memory all at once.
@@ -21,6 +22,7 @@ struct BatchesController: Sendable {
         routes.get("batches", ":id", use: show)
         routes.on(.POST, "batches", ":id", "files", body: .collect(maxSize: maxSize), use: addFile)
         routes.get("batches", ":id", "files", ":fileID", "report", use: report)
+        routes.put("batches", ":id", "files", ":fileID", "review", use: review)
     }
 
     @Sendable
@@ -69,6 +71,27 @@ struct BatchesController: Sendable {
             throw APIError(status: .notFound, code: "file_not_found", message: "the file's report is no longer there")
         }
         return AnalyzeController.reportResponse(report, kind: kind)
+    }
+
+    /// The body of `PUT /batches/{id}/files/{fileID}/review`.
+    struct ReviewForm: Content {
+        var status: ReviewStatus
+        var note: String?
+    }
+
+    @Sendable
+    func review(_ request: Request) async throws -> ReviewResponse {
+        let batch = try await batch(for: request)
+        let file = try file(for: request, in: batch)
+        // Only JSON: an HTML form can't send it, so it's one more thing
+        // another website would have to get past.
+        guard request.headers.contentType?.serialize().hasPrefix("application/json") == true, let form = try? request.content.decode(ReviewForm.self) else {
+            let statuses = ReviewStatus.allCases.map(\.rawValue).joined(separator: ", ")
+            throw APIError.badRequest("expected JSON with a status (\(statuses)) and an optional note")
+        }
+        return ReviewResponse(review: try await Self.reportingErrors {
+            try await context.batches.review(file.id, in: batch.id, status: form.status, note: form.note ?? "")
+        })
     }
 
     // MARK: - Helpers
