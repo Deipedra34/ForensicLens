@@ -133,6 +133,14 @@ jobs:
         if: runner.os == 'Linux'
         run: swift test --enable-code-coverage
 
+      # The review dashboard in a real browser. Ubuntu runners come with
+      # Chrome, and the server was built along with the tests.
+      - name: Test the review dashboard in Chrome (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          swift build --product forensiclens-server
+          scripts/dashboard/browser-test.py "$(swift build --show-bin-path)/forensiclens-server"
+
       # --- Coverage extraction (Linux only) ---
       #
       # `swift test --enable-code-coverage` leaves raw profiling data under
