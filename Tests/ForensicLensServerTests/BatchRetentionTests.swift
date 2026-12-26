@@ -45,4 +45,39 @@ import VaporTesting
             }
         }
     }
+
+    @Test func persistenceKeepsBatchesAcrossARestart() async throws {
+        let persist = TestFiles.temporaryDirectory("persist")
+        defer { try? FileManager.default.removeItem(at: persist) }
+        var configuration = ServerConfiguration.forTests()
+        configuration.persistDirectory = persist.path
+        configuration.reportTTL = 1
+
+        let (id, file, report) = try await withServer(configuration) { client, context in
+            let id = try await client.createBatch()
+            let file = try await client.addFile("a.ppm", TestFiles.smallImage(), to: id)
+            let batch = try await client.waitForBatch(id)
+            #expect(batch.batch.expiresAt == nil)
+            #expect(try await client.review(file.id, in: id, json: #"{"status":"needsAttention","note":"later"}"#).status == .ok)
+            await context.purgeExpiredJobs(now: Date().addingTimeInterval(100))
+            return (id, file.id, try await client.sendRequest(.GET, "batches/\(id)/files/\(file.id)/report").body)
+        }
+        try await withServer(configuration) { client, _ in
+            let batch = try await client.batch(id)
+            #expect(batch.files.first?.status == .complete)
+            #expect(batch.files.first?.review.note == "later")
+            #expect(try await client.sendRequest(.GET, "batches/\(id)/files/\(file)/report").body == report)
+        }
+    }
+
+    @Test func aKeptBatchThatCantBeReadStopsTheServerFromStarting() async throws {
+        let persist = TestFiles.temporaryDirectory("persist")
+        defer { try? FileManager.default.removeItem(at: persist) }
+        let folder = persist.appendingPathComponent("batches")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("{".utf8).write(to: folder.appendingPathComponent("broken.json"))
+        #expect(throws: BatchPersistenceError.self) {
+            try BatchPersistence(reports: ReportPersistence(directory: persist.path)).loadBatches()
+        }
+    }
 }
