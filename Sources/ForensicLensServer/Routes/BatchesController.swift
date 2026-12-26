@@ -9,6 +9,7 @@ import Vapor
 /// - `GET /batches/{id}` returns the files, sorted and filtered.
 /// - `GET /batches/{id}/files/{fileID}/report` returns one file's report.
 /// - `PUT /batches/{id}/files/{fileID}/review` records the reviewer's decision.
+/// - `GET /batches/{id}/export` downloads the batch as JSON or CSV.
 ///
 /// Files are uploaded one request at a time, so the size limit applies to
 /// each and a large batch is never in memory all at once.
@@ -23,6 +24,7 @@ struct BatchesController: Sendable {
         routes.on(.POST, "batches", ":id", "files", body: .collect(maxSize: maxSize), use: addFile)
         routes.get("batches", ":id", "files", ":fileID", "report", use: report)
         routes.put("batches", ":id", "files", ":fileID", "review", use: review)
+        routes.get("batches", ":id", "export", use: export)
     }
 
     @Sendable
@@ -92,6 +94,44 @@ struct BatchesController: Sendable {
         return ReviewResponse(review: try await Self.reportingErrors {
             try await context.batches.review(file.id, in: batch.id, status: form.status, note: form.note ?? "")
         })
+    }
+
+    /// The batch with every review and note, as a download. It takes the
+    /// same sorting and filtering as `GET /batches/{id}`, but sorts by name
+    /// unless asked otherwise.
+    @Sendable
+    func export(_ request: Request) async throws -> Response {
+        let batch = try await batch(for: request)
+        var query = try Self.query(of: request)
+        if request.query[String.self, at: "sort"] == nil, request.query[String.self, at: "order"] == nil {
+            query.sort = .name
+            query.order = .ascending
+        }
+        let files = query.apply(to: batch)
+
+        let body: Data
+        let type: HTTPMediaType
+        let format = request.query[String.self, at: "format"] ?? "json"
+        switch format {
+        case "csv":
+            body = Data(batch.csv(files: files).utf8)
+            type = HTTPMediaType(type: "text", subType: "csv", parameters: ["charset": "utf-8"])
+        case "json":
+            var reports: [UUID: Data] = [:]
+            for file in files where file.status == .complete {
+                reports[file.id] = try await context.batches.report(for: file.id)
+            }
+            body = try BatchExport(batch, files: files, reports: reports, at: Date()).encoded()
+            type = .json
+        default:
+            throw APIError.badRequest("format must be json or csv")
+        }
+
+        var headers = HTTPHeaders()
+        headers.contentType = type
+        // The name is the server's own, never one of the files'.
+        headers.add(name: .contentDisposition, value: "attachment; filename=\"forensiclens-batch-\(batch.id.uuidString.lowercased().prefix(8)).\(format)\"")
+        return Response(status: .ok, headers: headers, body: .init(data: body))
     }
 
     // MARK: - Helpers
