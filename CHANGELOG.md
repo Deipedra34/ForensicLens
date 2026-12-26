@@ -2,6 +2,21 @@
 
 Notable changes, newest first. Each release's tag message has the same summary.
 
+## 3.6.0
+
+Review dashboard.
+
+- `forensiclens-server` serves a dashboard at `/dashboard` for reviewing many files at once. Upload images, videos and recordings by file picker or drag and drop; each goes through the existing job queue, and one that fails doesn't affect the others.
+- An overview table with each file's type, status, calibrated score and the detectors that fired, sortable by name, status and score, and filterable by type, score range and detector.
+- A page for each file with the narrative report, every detector's result (including "not applicable"), region overlays with a toggle for each detector, and a timeline for video and audio.
+- Side-by-side comparison of two or more files, with synchronized zoom and pan for images.
+- Reviewer decisions (unreviewed, cleared, needs attention) with notes, stored apart from the analysis. They never change a result or a score.
+- JSON and CSV export with decisions and notes. CSV cells a spreadsheet could run as formulas are escaped.
+- New endpoints under `/batches`, described in `openapi.yaml`. They need the API key when one is set, refuse cross-site requests, and expire with `--report-ttl` unless `--persist-dir` keeps them. The existing endpoints are unchanged.
+- New server options: `--max-batch-files` (50 by default) and `--plugins`, which loads plugin detectors in the server. It's off by default.
+- The page is plain HTML, CSS and JavaScript, compiled into the executable, under a restrictive Content-Security-Policy and with no third-party requests.
+- Batch and review state is its own `BatchReview` module, tested without HTTP.
+
 ## 3.5.0
 
 Plugin API.

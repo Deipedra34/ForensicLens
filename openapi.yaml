@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: ForensicLens REST API
-  version: 3.5.0
+  version: 3.6.0
   summary: The ForensicLens analysis pipeline over HTTP.
   description: |
     Served by `forensiclens-server` (see README.md, "REST API & Docker").
@@ -797,7 +797,7 @@ components:
         version:
           type: string
           description: The ForensicLens version.
-          example: 3.5.0
+          example: 3.6.0
         queue:
           $ref: "#/components/schemas/QueueStatistics"
     QueueStatistics:
