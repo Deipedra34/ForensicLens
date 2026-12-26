@@ -112,3 +112,5 @@ The integrations analyze exactly what the CLI analyzes. See [Supported Formats](
 ## From another service: the REST API
 
 To call ForensicLens from a running system rather than as a check on a repository (a moderation pipeline, an internal review tool), run `forensiclens-server`, most easily from the Docker image, and send it files over HTTP. Images come back with a report in the response; video and audio go through a job you poll. See [REST API & Docker](README.md#rest-api--docker) in the README, and [`openapi.yaml`](openapi.yaml) to generate a client. It's meant for this machine or a trusted network, behind your own reverse proxy and access control, not for direct exposure to the internet.
+
+To have a person go through a set of files rather than a program, the same server has a page for it: see [Review Dashboard](README.md#review-dashboard). Its batch endpoints can also be scripted, for example to submit files automatically and review them in the browser.
