@@ -23,6 +23,8 @@ public struct ServerConfiguration: Sendable, Equatable {
     /// The largest upload accepted, in bytes. Uploads are held in memory
     /// while they're received.
     public var maxUploadBytes: Int = 256 * 1024 * 1024
+    /// The most files one batch of the review dashboard may have.
+    public var maxBatchFiles: Int = 50
 
     /// Where uploads are written while they're analyzed. A fresh
     /// directory under the system's temporary directory when not set.
@@ -106,6 +108,9 @@ public struct ServerConfiguration: Sendable, Equatable {
         if let size = values["--max-upload-mb"] {
             configuration.maxUploadBytes = try integer(size, for: "--max-upload-mb", in: 1...16_384) * 1024 * 1024
         }
+        if let files = values["--max-batch-files"] {
+            configuration.maxBatchFiles = try integer(files, for: "--max-batch-files", in: 1...1000)
+        }
         configuration.workDirectory = values["--work-dir"]
         configuration.persistDirectory = values["--persist-dir"]
         configuration.pluginsDirectory = values["--plugins"]
@@ -134,6 +139,7 @@ public struct ServerConfiguration: Sendable, Equatable {
         Option(name: "--queue-capacity", variable: "FORENSICLENS_QUEUE_CAPACITY", help: "Asynchronous jobs that may wait for a worker before new ones get 503 (default 16)."),
         Option(name: "--report-ttl", variable: "FORENSICLENS_REPORT_TTL", help: "Seconds a finished job's status and report stay available (default 900)."),
         Option(name: "--max-upload-mb", variable: "FORENSICLENS_MAX_UPLOAD_MB", help: "Largest accepted upload, in MiB (default 256)."),
+        Option(name: "--max-batch-files", variable: "FORENSICLENS_MAX_BATCH_FILES", help: "Most files in one review batch (default 50)."),
         Option(name: "--work-dir", variable: "FORENSICLENS_WORK_DIR", help: "Where uploads are kept while analyzed (default: a new temporary directory)."),
         Option(name: "--persist-dir", variable: "FORENSICLENS_PERSIST_DIR", help: "Also keep every upload and report here, never deleted (default: off, nothing is retained)."),
         Option(name: "--config", variable: "FORENSICLENS_CONFIG", help: "Analysis config file (default forensiclens.yaml; defaults if missing)."),
