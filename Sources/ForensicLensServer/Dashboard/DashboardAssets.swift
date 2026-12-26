@@ -16,6 +16,9 @@ struct DashboardAsset: Sendable {
     static let files: [String: DashboardAsset] = [
         "dashboard.css": DashboardAsset(bytes: PackageResources.dashboard_css, type: .css),
         "app.js": script(PackageResources.app_js),
+        "dom.js": script(PackageResources.dom_js),
+        "api.js": script(PackageResources.api_js),
+        "format.js": script(PackageResources.format_js),
     ]
 
     private static func script(_ bytes: [UInt8]) -> DashboardAsset {

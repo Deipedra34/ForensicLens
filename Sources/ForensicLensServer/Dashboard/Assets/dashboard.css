@@ -87,3 +87,11 @@ textarea { width: 100%; min-height: 80px; }
 }
 .skip-link { position: absolute; left: -9999px; }
 .skip-link:focus { left: 8px; top: 8px; z-index: 10; background: var(--surface); padding: 8px; }
+
+/* Statuses: always a symbol and a word; the color only repeats them. */
+.badge { display: inline-flex; gap: 5px; align-items: baseline; white-space: nowrap; }
+.badge .symbol { display: inline-block; width: 1em; text-align: center; font-weight: bold; }
+.file-failed .symbol, .detector-failed .symbol, .detector-flagged, .review-needsAttention { color: var(--bad); }
+.file-complete .symbol, .detector-clean .symbol, .review-cleared .symbol { color: var(--good); }
+.detector-flagged, .review-needsAttention { font-weight: 600; }
+.detector-notApplicable, .detector-notAssessed { color: var(--muted); }
