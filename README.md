@@ -1109,6 +1109,52 @@ curl -H "X-API-Key: $FORENSICLENS_API_KEY" -F file=@photo.jpg http://127.0.0.1:8
 
 The server is built on [Vapor](https://vapor.codes), a widely used Swift web framework on Apple's SwiftNIO that runs on macOS and Linux, for the same reason signing uses swift-crypto rather than hand-written cryptography. HTTP parsing, keep-alive, request size limits, and multipart decoding are easy to get subtly wrong, and mistakes there are security bugs. It's isolated the same way: only the `ForensicLensServer` target and the `forensiclens-server` executable depend on it. The `ForensicLens` library, the CLI, and the WebAssembly demo don't, and `swift build --product forensiclens-cli` never compiles it. The job queue (`Sources/JobQueue`) has no dependencies at all, and routing (`Sources/ForensicLensServer/Routes`) is kept apart from the code that hands an upload to the analyzers (`Sources/ForensicLensServer/Analysis`), which holds no analysis logic of its own.
 
+## Review Dashboard
+
+The CLI and the web demo show one file at a time. The review dashboard is for a batch: submit many images, videos and recordings, sort them by suspicion, look into what was found, compare files side by side, and record a decision about each. It's part of `forensiclens-server` (see [REST API & Docker](#rest-api--docker)) and runs entirely on your machine.
+
+**Scores are supporting signals, not verdicts.** A high score doesn't prove manipulation, and a low one doesn't prove a file is authentic. The dashboard helps decide what to look at first. The decision is the reviewer's.
+
+### Starting it
+
+```bash
+swift build -c release --product forensiclens-server
+.build/release/forensiclens-server
+```
+
+Then open <http://127.0.0.1:8080/dashboard>. In Docker it's at the same address, with FFmpeg included:
+
+```bash
+docker build -t forensiclens-server .
+docker run --rm -p 127.0.0.1:8080:8080 forensiclens-server
+```
+
+Finished batches are deleted after 15 minutes by default, which is short for a long review. To allow more time, larger batches, or keep them:
+
+```bash
+.build/release/forensiclens-server --report-ttl 14400 --max-batch-files 200     # four hours
+.build/release/forensiclens-server --persist-dir ./reviews                      # until you delete them
+```
+
+Video and audio need FFmpeg, as everywhere in ForensicLens. To include [plugin](#plugin-api) detectors, build the helper they run in and name the plugins directory. The server never loads plugins from the CLI's default locations:
+
+```bash
+swift build -c release --product forensiclens-plugin-host
+.build/release/forensiclens-server --plugins ~/my-plugins
+```
+
+### Using it
+
+- **Add files** by dropping them on the page or with *Choose files*. They're uploaded one at a time and go through the server's job queue. The page waits when the queue is full. A corrupt or unsupported file is marked *Failed* with the reason, and the rest carry on.
+- **The overview** lists each file's type, status, calibrated score, the detectors that fired, and your decision. Click *File*, *Status* or *Calibrated score* to sort, and filter by type, detector and score range. A file no detector could assess is *Inconclusive*, not 0, and sorts last.
+- **A file's page** has the narrative report and every detector's result. A check that doesn't apply says *Not applicable* instead of showing a score. Images show the flagged regions, with a checkbox for each detector. Videos and recordings show a timeline of when something was found. Plugin detectors look the same as built-in ones.
+- **To compare**, tick two or more files and press *Compare*. Scores and detector results line up in rows, and zooming or moving one picture does the same in the others.
+- **To review**, mark a file *Unreviewed*, *Cleared* or *Needs attention*, with a note if you like. Decisions are stored apart from the analysis and never change a result or a score.
+
+Everything works from the keyboard. In a picture, `+` and `-` zoom, the arrow keys move, and `0` fits it again. Statuses always have a symbol and a word, so none depends on color.
+
+Pictures are shown from the files you picked, in the browser's memory, because the server deletes its copy after the analysis. After reloading the page, a file's page offers to pick the file again. That only opens it in the browser and doesn't upload it.
+
 ## Plugin API
 
 Third-party detectors can be added without changing ForensicLens. A plugin is a shared library (`.dylib` on macOS, `.so` on Linux) with a JSON manifest next to it. It provides one or more detectors. Each detector receives decoded pixels or audio plus metadata, and returns a finding with the same shape as a built-in check's: a score, a summary, and indicators that can point at regions of an image or stretches of a recording. Plugin findings go through the same calibrated confidence, plain-language narrative, HTML overlays and video/audio timeline as the built-in ones. The manifest supplies each detector's wording and calibration.
