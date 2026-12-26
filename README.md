@@ -2074,6 +2074,17 @@ llvm-cov export -format="lcov" \
 
 The REST API server has two test targets of its own, written with Swift Testing. `Tests/JobQueueTests` covers the job queue alone, with no HTTP and no analysis. It checks the state machine's allowed and refused transitions, jobs completing and failing through the queue, the worker limit, first-in-first-out order, refusal when the queue is full (and acceptance again once there's room), and expiry. `Tests/ForensicLensServerTests` drives the real server through Vapor's in-memory test client: the health check and API key; a synchronous image analysis whose response must equal the engine's own report byte for byte; the asynchronous flow end to end for an image, and for a real video when FFmpeg is installed (skipped otherwise, and required in CI like the CLI's video tests); jobs that fail, ids that don't exist, a report asked for too early, and a full queue; bad uploads of every kind; TTL expiry, persistence, and that no upload is left behind; the server's options; and that `openapi.yaml` lists exactly the routes the server has.
 
+The review dashboard is tested at three levels:
+
+- `Tests/BatchReviewTests` covers batch and review state, sorting, filtering, and CSV escaping, with no HTTP.
+- `Tests/ForensicLensServerTests` covers it through the server: a mixed batch, a batch with one corrupt file, the limits, the API key, cross-site requests, hostile names and notes, TTL cleanup, and persistence.
+- `scripts/dashboard/browser-test.py` opens the page in a real, headless Chrome and goes through a review, checking that hostile file names, notes and plugin output show up as text. It needs Python 3.8 or later and Chrome, and CI runs it on Linux:
+
+```bash
+swift build --product forensiclens-server
+scripts/dashboard/browser-test.py
+```
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
