@@ -81,6 +81,26 @@ for file in $(sed -n 's#.*"/dashboard/\([^"]*\)".*#\1#p' "$work/dashboard.html")
     curl -fsS -o /dev/null "$base/dashboard/$file" || fail "the dashboard's $file isn't served"
 done
 
+echo "==> Batch of an image, a video and a corrupt image"
+curl -fsS -X POST "$base/batches" > "$work/batch.json"
+batch="$(sed -n 's/.*"batch":{[^}]*"id":"\([^"]*\)".*/\1/p' "$work/batch.json")"
+[ -n "$batch" ] || fail "no batch id in $(cat "$work/batch.json")"
+printf 'P6\n96 96\n255\nshort' > "$work/corrupt.ppm"
+for file in image.ppm clip.mkv corrupt.ppm; do
+    status="$(curl -sS -o "$work/file.json" -w '%{http_code}' -F "file=@$work/$file" "$base/batches/$batch/files")"
+    [ "$status" = 202 ] || fail "adding $file to the batch answered $status: $(cat "$work/file.json")"
+done
+for _ in $(seq 1 180); do
+    curl -fsS "$base/batches/$batch/export?format=csv" > "$work/batch.csv"
+    grep -q '"queued"\|"running"' "$work/batch.csv" || break
+    sleep 1
+done
+grep -q '^"image.ppm","image","complete"' "$work/batch.csv" || fail "the batch's image didn't finish: $(cat "$work/batch.csv")"
+grep -q '^"clip.mkv","video","complete"' "$work/batch.csv" || fail "the batch's video didn't finish: $(cat "$work/batch.csv")"
+grep -q '^"corrupt.ppm","image","failed"' "$work/batch.csv" || fail "the corrupt image didn't fail: $(cat "$work/batch.csv")"
+status="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Origin: http://evil.example" "$base/batches")"
+[ "$status" = 403 ] || fail "a cross-site request answered $status, not 403"
+
 echo "==> Unknown job"
 status="$(curl -sS -o /dev/null -w '%{http_code}' "$base/jobs/00000000-0000-0000-0000-000000000000")"
 [ "$status" = 404 ] || fail "an unknown job answered $status, not 404"
