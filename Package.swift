@@ -396,7 +396,10 @@ package.targets += [
             .product(name: "Vapor", package: "vapor"),
             "ForensicLens", "ImageDecoding", "VideoForensics", "AudioForensics", "JobQueue", "BatchReview", "ForensicLensPlugins",
         ],
-        path: "Sources/ForensicLensServer"
+        path: "Sources/ForensicLensServer",
+        // The review dashboard's page, compiled into the executable so the
+        // server stays a single file.
+        resources: [.embedInCode("Dashboard/Assets")]
     ),
     // The executable: reads its options and runs the server.
     .executableTarget(

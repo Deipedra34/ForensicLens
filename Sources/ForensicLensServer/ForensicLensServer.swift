@@ -42,6 +42,7 @@ public enum ForensicLensServer {
             guarded.append(ExpectedHostMiddleware(configuredHost: configuration.host))
         }
         BatchesController(context: context).register(on: app.grouped(guarded))
+        DashboardController().register(on: app.grouped(SecurityHeadersMiddleware()))
 
         app.lifecycle.use(Housekeeping(context: context))
         app.storage[ServerContextKey.self] = context

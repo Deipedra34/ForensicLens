@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ForensicLens review dashboard</title>
+<link rel="stylesheet" href="/dashboard/dashboard.css">
+<script type="module" src="/dashboard/app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="page-header">
+  <h1>ForensicLens <span class="muted">review dashboard</span></h1>
+  <p class="notice" role="note"><strong>Scores are supporting signals, not verdicts.</strong>
+    A high score doesn't prove manipulation, and a low one doesn't prove a file is authentic. Look at the findings before you decide.</p>
+</header>
+
+<main id="main" tabindex="-1">
+  <div id="message" class="card message" role="alert" hidden></div>
+
+  <form id="key-form" class="card" hidden>
+    <h2>API key</h2>
+    <p>This server needs its API key. The key is kept only in this page's memory, so you'll be asked again after a reload.</p>
+    <div class="row">
+      <label for="key-input">API key</label>
+      <input id="key-input" type="password" autocomplete="off" required>
+      <button type="submit">Continue</button>
+    </div>
+  </form>
+
+  <section id="view" aria-live="off"></section>
+</main>
+
+<p id="announcer" class="visually-hidden" role="status"></p>
+<noscript><p class="card">The dashboard needs JavaScript.</p></noscript>
+</body>
+</html>

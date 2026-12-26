@@ -1,0 +1,30 @@
+import Foundation
+import Vapor
+
+/// The dashboard's own files: plain HTML, CSS and JavaScript from `Assets`,
+/// compiled into the executable. The server is distributed as a single
+/// file (the Docker image, the release archives), so there's no folder next
+/// to it to read them from.
+struct DashboardAsset: Sendable {
+    let bytes: [UInt8]
+    let type: HTTPMediaType
+
+    /// The page itself.
+    static let page = DashboardAsset(bytes: PackageResources.index_html, type: .html)
+
+    /// What the page loads, by file name. Only names listed here are served.
+    static let files: [String: DashboardAsset] = [
+        "dashboard.css": DashboardAsset(bytes: PackageResources.dashboard_css, type: .css),
+        "app.js": script(PackageResources.app_js),
+    ]
+
+    private static func script(_ bytes: [UInt8]) -> DashboardAsset {
+        DashboardAsset(bytes: bytes, type: HTTPMediaType(type: "text", subType: "javascript", parameters: ["charset": "utf-8"]))
+    }
+
+    var response: Response {
+        var headers = HTTPHeaders()
+        headers.contentType = type
+        return Response(status: .ok, headers: headers, body: .init(data: Data(bytes)))
+    }
+}

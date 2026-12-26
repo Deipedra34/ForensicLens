@@ -408,6 +408,50 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/BatchNotFound"
+  /dashboard:
+    get:
+      operationId: getDashboard
+      summary: The review dashboard's page
+      description: |
+        Never requires the API key, since a browser can't send it when it
+        opens a page. The page holds no data; it asks for the key and sends it
+        with its requests to the batch endpoints.
+      security: []
+      responses:
+        "200":
+          description: The page.
+          content:
+            text/html:
+              schema:
+                type: string
+  /dashboard/{file}:
+    get:
+      operationId: getDashboardFile
+      summary: A script or stylesheet of the dashboard
+      security: []
+      parameters:
+        - name: file
+          in: path
+          required: true
+          schema:
+            type: string
+          example: app.js
+      responses:
+        "200":
+          description: The file.
+          content:
+            text/javascript:
+              schema:
+                type: string
+            text/css:
+              schema:
+                type: string
+        "404":
+          description: "`not_found`: the dashboard has no such file."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   securitySchemes:
     apiKey:
