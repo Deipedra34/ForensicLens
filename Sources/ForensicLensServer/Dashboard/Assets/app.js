@@ -7,6 +7,7 @@
 
 import { api, APIError, setAPIKey } from "./api.js";
 import { BatchHeader, chooseBatch } from "./batch-view.js";
+import { Filters } from "./filters.js";
 import { nextSort, OverviewTable } from "./table.js";
 import { Uploader } from "./uploads.js";
 
@@ -16,7 +17,7 @@ const state = {
   batchID: null,
   /// The last answer for the open batch.
   batch: null,
-  /// How the overview is sorted, as the API's query parameters.
+  /// How the overview is sorted and filtered, as the API's query parameters.
   query: { sort: "score", order: "desc" },
 };
 
@@ -43,6 +44,11 @@ const table = new OverviewTable({
     state.query = nextSort(state.query, key);
     refresh();
   },
+});
+
+const filters = new Filters((filter) => {
+  state.query = { ...state.query, ...filter };
+  refresh();
 });
 
 // MARK: - Errors and the API key
@@ -107,8 +113,9 @@ async function open(batchID) {
   if (state.batchID !== batchID) {
     state.batchID = batchID;
     state.batch = null;
+    filters.clear();
   }
-  $("view").replaceChildren(header.node, table.node);
+  $("view").replaceChildren(header.node, filters.node, table.node);
   await refresh();
 }
 
@@ -126,6 +133,7 @@ async function refresh() {
     state.batch = batch;
     header.showBatches(batches, batchID);
     header.showBatch(batch);
+    filters.showDetectors(batch.detectors);
     table.show(batch, state.query);
   });
   if (batchID !== state.batchID) return;
