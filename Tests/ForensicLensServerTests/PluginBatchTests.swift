@@ -50,8 +50,9 @@ import VaporTesting
         configuration.pluginsDirectory = plugins.path
         var environment = ProcessInfo.processInfo.environment
         environment["FORENSICLENS_PLUGIN_HOST"] = host.path
-        // One gray, untextured picture, which the plugin exists to flag.
-        let flat = [UInt8]("P6\n64 64\n255\n".utf8) + [UInt8](repeating: 120, count: 64 * 64 * 3)
+        // Noise with untextured gray rows in it, which the plugin exists to flag.
+        var flat = TestFiles.noiseImage(width: 64, height: 64)
+        flat.replaceSubrange((flat.count - 16 * 64 * 3)..., with: [UInt8](repeating: 120, count: 16 * 64 * 3))
 
         try await withServer(configuration, environment: environment) { client, _ in
             let id = try await client.createBatch()
