@@ -95,3 +95,14 @@ textarea { width: 100%; min-height: 80px; }
 .file-complete .symbol, .detector-clean .symbol, .review-cleared .symbol { color: var(--good); }
 .detector-flagged, .review-needsAttention { font-weight: 600; }
 .detector-notApplicable, .detector-notAssessed { color: var(--muted); }
+
+.drop-zone {
+  border: 2px dashed var(--control-border);
+  border-radius: 8px;
+  padding: 18px;
+  text-align: center;
+  margin-bottom: 10px;
+}
+.drop-zone.dragging { border-style: solid; border-color: var(--accent); }
+.drop-zone p { margin: 0 0 8px; }
+#batch-picker { max-width: 100%; }
