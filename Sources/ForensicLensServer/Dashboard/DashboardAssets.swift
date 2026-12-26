@@ -31,6 +31,7 @@ struct DashboardAsset: Sendable {
         "layers.js": script(PackageResources.layers_js),
         "stage.js": script(PackageResources.stage_js),
         "picture.js": script(PackageResources.picture_js),
+        "timeline.js": script(PackageResources.timeline_js),
     ]
 
     private static func script(_ bytes: [UInt8]) -> DashboardAsset {

@@ -7,6 +7,7 @@ import { Layers } from "./layers.js";
 import { createPicture } from "./picture.js";
 import { readReport } from "./report.js";
 import { Viewport } from "./stage.js";
+import { timelineCard } from "./timeline.js";
 
 export class FilePage {
   /// `actions` holds `back()` and `open(fileID)`.
@@ -41,6 +42,7 @@ export class FilePage {
   results(file, report) {
     const parts = [narrativeCard(report), detectorsCard(report)];
     if (file.kind === "image") parts.splice(1, 0, this.pictureCard(file, report));
+    if (report.timeline) parts.splice(1, 0, timelineCard(report));
     return parts;
   }
 
