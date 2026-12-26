@@ -11,3 +11,6 @@ DerivedData/
 # WebAssembly build output (scripts/wasm/build.sh)
 /wasm/.build
 /web/forensiclens.wasm
+
+# Python bytecode (scripts/dashboard)
+__pycache__/
