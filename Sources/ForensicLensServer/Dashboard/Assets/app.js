@@ -45,6 +45,7 @@ const header = new BatchHeader({
 
 const table = new OverviewTable({
   open: (file) => { location.hash = `#/${state.batchID}/file/${file}`; },
+  compare: () => {},
   sort: (key) => {
     state.query = nextSort(state.query, key);
     refresh();
@@ -135,6 +136,7 @@ async function open(batchID, fileID) {
     state.batchID = batchID;
     state.batch = null;
     filters.clear();
+    table.clearSelection();
   }
   const returning = state.fileID && !fileID ? state.fileID : null;
   state.fileID = fileID ?? null;

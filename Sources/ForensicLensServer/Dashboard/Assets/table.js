@@ -4,14 +4,22 @@ import { announce, element } from "./dom.js";
 import { detectorTitle, fileStatusBadge, kindNames, reviewStatusBadge, scoreText } from "./format.js";
 
 export class OverviewTable {
-  /// `actions` holds `open(fileID)` and `sort(key)`.
+  /// `actions` holds `open(fileID)`, `sort(key)` and `compare(fileIDs)`.
   constructor(actions) {
     this.actions = actions;
     this.shown = "";
+    /// Picked for comparison, in the order they were picked. It outlives
+    /// sorting and filtering.
+    this.selected = new Set();
+    this.compare = element("button", { type: "button", onclick: () => actions.compare([...this.selected]) });
+    this.clear = element("button", { type: "button", onclick: () => this.clearSelection() }, "Clear selection");
     this.caption = element("caption", {});
     this.head = element("thead", {});
     this.body = element("tbody", {});
-    this.node = element("div", { class: "table-scroll" }, element("table", { class: "overview" }, this.caption, this.head, this.body));
+    this.node = element("section", { "aria-label": "Files" },
+      element("div", { class: "row" }, this.compare, this.clear),
+      element("div", { class: "table-scroll" }, element("table", { class: "overview" }, this.caption, this.head, this.body)));
+    this.showSelection();
   }
 
   show(response, query) {
@@ -30,6 +38,33 @@ export class OverviewTable {
     if (focused) this.node.querySelector(`[data-focus-key="${CSS.escape(focused)}"]`)?.focus();
   }
 
+  clearSelection() {
+    this.selected.clear();
+    for (const box of this.body.querySelectorAll("input")) box.checked = false;
+    this.showSelection();
+  }
+
+  showSelection() {
+    const count = this.selected.size;
+    this.compare.disabled = count < 2;
+    this.compare.textContent = count < 2 ? "Select two or more files to compare" : `Compare ${count} files`;
+    this.clear.hidden = count === 0;
+  }
+
+  /// The box that picks `file` for comparison; only analyzed files have
+  /// anything to compare.
+  selectionBox(file) {
+    if (file.status !== "complete") return null;
+    const box = element("input", { type: "checkbox", "aria-label": `Compare ${file.name}`, "data-focus-key": `select-${file.id}`,
+      onchange: () => {
+        if (box.checked) this.selected.add(file.id);
+        else this.selected.delete(file.id);
+        this.showSelection();
+      } });
+    box.checked = this.selected.has(file.id);
+    return box;
+  }
+
   focus(fileID) {
     this.node.querySelector(`[data-focus-key="open-${CSS.escape(fileID)}"]`)?.focus();
   }
@@ -43,12 +78,13 @@ export class OverviewTable {
           title, element("span", { "aria-hidden": "true" }, ` ${arrow}`)));
     };
     const plain = (title) => element("th", { scope: "col" }, title);
-    return element("tr", {}, sortable("name", "File"), plain("Type"), sortable("status", "Status"),
+    return element("tr", {}, plain("Compare"), sortable("name", "File"), plain("Type"), sortable("status", "Status"),
       sortable("score", "Calibrated score"), plain("Detectors that fired"), plain("Review"));
   }
 
   row(file) {
     return element("tr", {},
+      element("td", {}, this.selectionBox(file)),
       element("th", { scope: "row" },
         element("button", { type: "button", class: "link", "data-focus-key": `open-${file.id}`, onclick: () => this.actions.open(file.id) }, file.name)),
       element("td", {}, kindNames[file.kind] ?? "Unknown"),
