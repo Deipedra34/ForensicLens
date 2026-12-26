@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the forensiclens-server Docker image and checks that it works:
 # the health check, synchronous analysis of an image, and an asynchronous
-# video job analyzed with the image's own FFmpeg. Needs docker and curl.
+# video job analyzed with the image's own FFmpeg, and the review dashboard
+# with a batch of both. Needs docker and curl.
 #
 #   scripts/docker/smoke-test.sh [image-tag]
 set -euo pipefail
@@ -71,6 +72,14 @@ grep -q '"status":"complete"' "$work/status.json" || fail "the video job didn't 
 status="$(curl -sS -o "$work/video.json" -w '%{http_code}' "$base$job/report")"
 [ "$status" = 200 ] || fail "GET $job/report answered $status"
 grep -q '"sampling"' "$work/video.json" || fail "the video report has no sampling section"
+
+echo "==> Review dashboard"
+curl -fsS -D "$work/headers.txt" "$base/dashboard" > "$work/dashboard.html"
+grep -q 'review dashboard' "$work/dashboard.html" || fail "GET /dashboard isn't the dashboard"
+grep -qi '^content-security-policy:' "$work/headers.txt" || fail "the dashboard has no security policy"
+for file in $(sed -n 's#.*"/dashboard/\([^"]*\)".*#\1#p' "$work/dashboard.html"); do
+    curl -fsS -o /dev/null "$base/dashboard/$file" || fail "the dashboard's $file isn't served"
+done
 
 echo "==> Unknown job"
 status="$(curl -sS -o /dev/null -w '%{http_code}' "$base/jobs/00000000-0000-0000-0000-000000000000")"
