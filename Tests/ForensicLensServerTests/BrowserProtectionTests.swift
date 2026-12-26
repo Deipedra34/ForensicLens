@@ -38,4 +38,27 @@ import VaporTesting
     func theDashboardsOwnRequestsAreNot(headers: HTTPHeaders) {
         #expect(CrossSiteRequestMiddleware.isAllowed(method: .POST, headers: headers))
     }
+
+    @Test func onlyExpectedHostNamesAreServedWithoutAKey() async throws {
+        let expected = ExpectedHostMiddleware(configuredHost: "Forensics.lan")
+        for host in ["localhost", "LOCALHOST:8080", "127.0.0.1:8080", "192.168.1.5", "[::1]:8080", "[::1]", "forensics.lan:80"] {
+            #expect(expected.isExpected(host), "\(host)")
+        }
+        for host in ["evil.example", "evil.example:8080", "127.0.0.1.evil.example", "localhost.evil.example", "", "[evil]:80"] {
+            #expect(!expected.isExpected(host), "\(host)")
+        }
+
+        try await withServer { client, _ in
+            let rebound = try await client.sendRequest(.GET, "batches", headers: ["Host": "evil.example:8080"])
+            #expect(rebound.status == .forbidden)
+            #expect(rebound.apiError?.code == "host_not_allowed")
+        }
+        // With a key, the key is what protects it.
+        var configuration = ServerConfiguration.forTests()
+        configuration.apiKey = "k"
+        try await withServer(configuration) { client, _ in
+            let proxied = try await client.sendRequest(.GET, "batches", headers: ["Host": "review.example", "X-API-Key": "k"])
+            #expect(proxied.status == .ok)
+        }
+    }
 }
