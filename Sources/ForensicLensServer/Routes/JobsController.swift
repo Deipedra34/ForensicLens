@@ -71,25 +71,7 @@ struct JobsController: Sendable {
             throw error
         }
 
-        let context = context
-        let record: JobRecord<AnalysisResult>
-        do {
-            // Kept reports are filed under their job's id.
-            let jobID = UUID()
-            record = try await context.queue.submit(id: jobID) {
-                defer { uploads.remove(url) }
-                let report = try await Blocking.run { try context.pipeline.analyze(at: url, kind: kind) }
-                try context.persist(id: jobID, upload: url, report: report)
-                return AnalysisResult(kind: kind, report: report)
-            }
-        } catch JobQueueError.queueFull(let capacity) {
-            uploads.remove(url)
-            var headers = HTTPHeaders()
-            headers.add(name: .retryAfter, value: String(Self.retryAfterSeconds))
-            throw APIError(status: .serviceUnavailable, code: "queue_full",
-                           message: "the job queue is full (\(capacity) job(s) already waiting); retry later", headers: headers)
-        }
-        await context.jobKinds.set(kind, for: record.id)
+        let record = try await context.submitJob(upload: url, kind: kind)
 
         let response = Response(status: .accepted)
         response.headers.replaceOrAdd(name: .location, value: JobStatusResponse.statusPath(for: record.id))
