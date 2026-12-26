@@ -2,11 +2,12 @@
 // detector goes in through textContent, never as HTML; the page's security
 // policy makes the browser refuse anything else.
 //
-// The address says what's shown: #/<batch>. So the browser's back button
+// The address says what's shown: #/<batch> or #/<batch>/file/<file>. So the browser's back button
 // works, and a page can be reloaded.
 
 import { api, APIError, setAPIKey } from "./api.js";
 import { BatchHeader, chooseBatch } from "./batch-view.js";
+import { FilePage } from "./file-page.js";
 import { Filters } from "./filters.js";
 import { nextSort, OverviewTable } from "./table.js";
 import { Uploader } from "./uploads.js";
@@ -15,6 +16,8 @@ const $ = (id) => document.getElementById(id);
 
 const state = {
   batchID: null,
+  /// The file whose page is open, if one is.
+  fileID: null,
   /// The last answer for the open batch.
   batch: null,
   /// How the overview is sorted and filtered, as the API's query parameters.
@@ -39,11 +42,16 @@ const header = new BatchHeader({
 });
 
 const table = new OverviewTable({
-  open: () => {},
+  open: (file) => { location.hash = `#/${state.batchID}/file/${file}`; },
   sort: (key) => {
     state.query = nextSort(state.query, key);
     refresh();
   },
+});
+
+const filePage = new FilePage({
+  back: () => { location.hash = `#/${state.batchID}`; },
+  open: (file) => { location.hash = `#/${state.batchID}/file/${file}`; },
 });
 
 const filters = new Filters((filter) => {
@@ -109,14 +117,24 @@ function askForKey() {
 
 // MARK: - Showing the batch
 
-async function open(batchID) {
+async function open(batchID, fileID) {
   if (state.batchID !== batchID) {
     state.batchID = batchID;
     state.batch = null;
     filters.clear();
   }
-  $("view").replaceChildren(header.node, filters.node, table.node);
+  const returning = state.fileID && !fileID ? state.fileID : null;
+  state.fileID = fileID ?? null;
+  filePage.forget();
+  if (fileID) {
+    filePage.node.replaceChildren();
+    $("view").replaceChildren(filePage.node);
+  } else {
+    $("view").replaceChildren(header.node, filters.node, table.node);
+  }
   await refresh();
+  // Coming back from a file, the focus goes back to its row.
+  if (returning) table.focus(returning);
 }
 
 let timer = null;
@@ -135,6 +153,7 @@ async function refresh() {
     header.showBatch(batch);
     filters.showDetectors(batch.detectors);
     table.show(batch, state.query);
+    if (state.fileID) await showFile(batch);
   });
   if (batchID !== state.batchID) return;
   const unfinished = state.batch && state.batch.batch.finishedCount < state.batch.batch.fileCount;
@@ -142,16 +161,27 @@ async function refresh() {
   timer = setTimeout(refresh, unfinished ? 1000 : 10000);
 }
 
+/// The open file comes from the whole batch: the filters may hide it.
+async function showFile(shown) {
+  const { files } = Object.keys(state.query).length > 2 ? await api.batch(state.batchID, { sort: state.query.sort, order: state.query.order }) : shown;
+  const file = files.find(({ id }) => id === state.fileID);
+  if (!file) {
+    showMessage("That file isn't in this batch.");
+    return;
+  }
+  await filePage.show(state.batchID, file, shown.files);
+}
+
 async function route() {
   showMessage("");
-  const [batchID] = location.hash.replace(/^#\//, "").split("/");
+  const [batchID, page, argument] = location.hash.replace(/^#\//, "").split("/");
   await attempt(async () => {
     const id = await chooseBatch(batchID);
     if (id !== batchID) {
       if (batchID) showMessage("That batch is gone: it expired, or the server was restarted. Showing another one.");
       history.replaceState(null, "", `#/${id}`);
     }
-    await open(id);
+    await open(id, id === batchID && page === "file" ? argument : null);
   });
 }
 

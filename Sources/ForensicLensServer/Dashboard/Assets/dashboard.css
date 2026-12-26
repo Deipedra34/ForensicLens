@@ -122,3 +122,13 @@ button.sort { background: none; border: 0; padding: 0; font-weight: 600; white-s
 .filters select { max-width: 260px; }
 .filters input { width: 90px; }
 .problem { color: var(--bad); margin: 8px 0 0; }
+
+.page-nav { margin-bottom: 12px; }
+.headline { font-size: 17px; font-weight: 600; }
+#file-title:focus { outline: none; }
+.detector { border-top: 1px solid var(--border); padding: 8px 0; overflow-wrap: anywhere; }
+.detector summary { cursor: pointer; }
+.detector-name { display: inline-block; min-width: min(420px, 70%); font-weight: 600; }
+.detector .score { margin-left: 12px; }
+.detector p { margin: 8px 0; }
+code { font-size: 13px; color: var(--muted); font-weight: normal; }

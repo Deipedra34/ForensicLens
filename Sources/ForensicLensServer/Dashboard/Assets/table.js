@@ -30,6 +30,10 @@ export class OverviewTable {
     if (focused) this.node.querySelector(`[data-focus-key="${CSS.escape(focused)}"]`)?.focus();
   }
 
+  focus(fileID) {
+    this.node.querySelector(`[data-focus-key="open-${CSS.escape(fileID)}"]`)?.focus();
+  }
+
   header(query) {
     const sortable = (key, title) => {
       const active = query.sort === key;
