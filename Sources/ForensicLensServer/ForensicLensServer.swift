@@ -34,6 +34,15 @@ public enum ForensicLensServer {
         AnalyzeController(context: context).register(on: api)
         JobsController(context: context).register(on: api)
 
+        // The review dashboard's routes, behind the same key as the rest.
+        var guarded: [any Middleware] = [SecurityHeadersMiddleware(), CrossSiteRequestMiddleware()]
+        if let key = configuration.apiKey {
+            guarded.append(APIKeyMiddleware(key: key))
+        } else {
+            guarded.append(ExpectedHostMiddleware(configuredHost: configuration.host))
+        }
+        BatchesController(context: context).register(on: app.grouped(guarded))
+
         app.lifecycle.use(Housekeeping(context: context))
         app.storage[ServerContextKey.self] = context
     }
