@@ -54,6 +54,21 @@ import Testing
         #expect(configuration.persistDirectory == "/keep")
     }
 
+    @Test func dashboardAndPluginOptionsAreRead() throws {
+        let defaults = try parse([])
+        #expect(defaults.maxBatchFiles == 50)
+        #expect(defaults.pluginsDirectory == nil)
+        let options = try parse(["--max-batch-files", "200", "--plugins", "/plugins"])
+        #expect(options.maxBatchFiles == 200)
+        #expect(options.pluginsDirectory == "/plugins")
+        let variables = try parse([], environment: ["FORENSICLENS_MAX_BATCH_FILES": "7", "FORENSICLENS_SERVER_PLUGINS": "/p"])
+        #expect(variables.maxBatchFiles == 7)
+        #expect(variables.pluginsDirectory == "/p")
+        // The CLI's variable doesn't make the server run native code.
+        #expect(try parse([], environment: ["FORENSICLENS_PLUGINS": "/p"]).pluginsDirectory == nil)
+        #expect(throws: ServerConfigurationError.self) { try parse(["--max-batch-files", "0"]) }
+    }
+
     @Test func optionsWinOverTheEnvironment() throws {
         let configuration = try parse(["--port", "7000"], environment: ["FORENSICLENS_PORT": "8181", "FORENSICLENS_WORKERS": "3"])
         #expect(configuration.port == 7000)
