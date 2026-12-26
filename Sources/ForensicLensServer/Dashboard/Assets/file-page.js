@@ -6,11 +6,13 @@ import { element } from "./dom.js";
 import { Layers } from "./layers.js";
 import { createPicture } from "./picture.js";
 import { readReport } from "./report.js";
+import { reviewCard } from "./review.js";
 import { Viewport } from "./stage.js";
 import { timelineCard } from "./timeline.js";
 
 export class FilePage {
-  /// `actions` holds `back()` and `open(fileID)`.
+  /// `actions` holds `back()`, `open(fileID)` and `changed()`, called after
+  /// a review was saved.
   constructor(actions) {
     this.actions = actions;
     this.node = element("div", {});
@@ -30,6 +32,11 @@ export class FilePage {
     const raw = file.status === "complete" ? await api.report(batchID, file.id) : null;
     if (this.shown !== key) return;
     const parts = [this.navigation(file, files), fileHeading(file)];
+    parts.push(reviewCard(file, async (status, note) => {
+      const review = await api.review(batchID, file.id, status, note);
+      this.actions.changed();
+      return review;
+    }));
     if (raw) parts.push(...this.results(file, readReport(raw, file.summary)));
     this.node.replaceChildren(...parts);
     if (isNewFile) document.getElementById("file-title")?.focus();

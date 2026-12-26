@@ -164,3 +164,7 @@ code { font-size: 13px; color: var(--muted); font-weight: normal; }
 .axis span { position: absolute; transform: translateX(-50%); }
 .axis span:first-child { transform: none; }
 .axis span:last-child { transform: translateX(-100%); }
+
+.choices { border: 1px solid var(--border); border-radius: 6px; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 6px 20px; }
+#review-note { margin: 4px 0 10px; }
+form .row p { margin: 0; }

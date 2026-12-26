@@ -52,6 +52,7 @@ const table = new OverviewTable({
 const filePage = new FilePage({
   back: () => { location.hash = `#/${state.batchID}`; },
   open: (file) => { location.hash = `#/${state.batchID}/file/${file}`; },
+  changed: () => refresh(),
 });
 
 const filters = new Filters((filter) => {
