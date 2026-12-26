@@ -1181,6 +1181,22 @@ curl "http://127.0.0.1:8080/batches/$batch?sort=score&order=desc"
 curl -o batch.csv "http://127.0.0.1:8080/batches/$batch/export?format=csv"
 ```
 
+### Security
+
+- **Local by default, behind the same API key.** The server listens on `127.0.0.1` unless told otherwise. With an API key set, every batch endpoint needs it. Only the page itself opens without one, since a browser can't send a key when it opens an address; it holds no data and asks for the key. The key stays in the page's memory and is never stored.
+- **File names, notes, metadata and plugin output are untrusted.** The page only ever inserts them as text. Its Content-Security-Policy allows nothing but the server's own scripts and styles, and has the browser refuse any string inserted as HTML. Nothing is loaded from or sent to another site.
+- **Other websites can't use it through your browser.** Requests that change something are refused if another site made them. Without an API key, the batch endpoints also answer only at `localhost`, an IP address or the `--host` name, which stops a website that points its own name at your machine. To use another host name, set an API key.
+- **Limits and cleanup are the server's.** Each file is limited by `--max-upload-mb` (256) and each batch by `--max-batch-files` (50). Batches are deleted with their reports and reviews `--report-ttl` seconds after their last file finished.
+
+### Limitations
+
+- **A single-user local tool.** There are no accounts or roles, and no record of who made a decision. If two people use the same server, the last decision about a file wins.
+- **Batches expire** with the server's TTL, reviews and notes included, and reviewing doesn't extend it. Export before then, or use `--persist-dir`, which keeps batches (in `<dir>/batches`), reports and uploads until you delete them. A file still being analyzed when the server stops has to be added again.
+- **Pictures aren't kept by the server**, as described above. A browser that can't display a format, such as HEIC outside Safari, shows the regions without the picture.
+- **Videos and recordings aren't played**, only their timeline is shown.
+- **The Docker image can't run plugins.** It doesn't include the helper they run in.
+- **Scores aren't verdicts.** Every detector's own limitations, described in its section of this README, apply here too.
+
 ## Plugin API
 
 Third-party detectors can be added without changing ForensicLens. A plugin is a shared library (`.dylib` on macOS, `.so` on Linux) with a JSON manifest next to it. It provides one or more detectors. Each detector receives decoded pixels or audio plus metadata, and returns a finding with the same shape as a built-in check's: a score, a summary, and indicators that can point at regions of an image or stretches of a recording. Plugin findings go through the same calibrated confidence, plain-language narrative, HTML overlays and video/audio timeline as the built-in ones. The manifest supplies each detector's wording and calibration.
