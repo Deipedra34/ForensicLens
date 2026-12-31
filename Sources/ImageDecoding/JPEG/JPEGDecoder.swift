@@ -1,5 +1,3 @@
-import Foundation
-
 /// Errors from `JPEGDecoder`.
 public enum JPEGDecodingError: Error, Equatable, CustomStringConvertible {
     /// The bytes don't start with a JPEG start-of-image marker.
@@ -317,7 +315,7 @@ public enum JPEGDecoder {
         mutating func run() throws -> PixelBuffer {
             let single = frame.components.count == 1
             var predictors = [Int](repeating: 0, count: frame.components.count)
-            var coefficients = [Int](repeating: 0, count: 64)
+            var coefficients = [Int16](repeating: 0, count: 64)
             let total = mcusPerLine * mcusPerColumn
 
             for mcu in 0..<total {
@@ -348,7 +346,7 @@ public enum JPEGDecoder {
                             // AC coefficients, run-length coded; read them
                             // all even when only the DC is kept.
                             for i in 1..<64 { coefficients[i] = 0 }
-                            coefficients[0] = predictors[index]
+                            coefficients[0] = Int16(clamping: predictors[index])
                             var k = 1
                             while k < 64 {
                                 let symbol = try reader.decode(acTable)
@@ -361,7 +359,7 @@ public enum JPEGDecoder {
                                 k += run
                                 guard k <= 63 else { throw JPEGDecodingError.corrupt("AC coefficients past the end of a block") }
                                 let value = reader.receiveExtend(size)
-                                if scale == .full { coefficients[zigzag[k]] = value }
+                                if scale == .full { coefficients[zigzag[k]] = Int16(clamping: value) }
                                 k += 1
                             }
 
@@ -379,21 +377,21 @@ public enum JPEGDecoder {
             return try assemble()
         }
 
-        private mutating func store(_ coefficients: [Int], quant: [Int], component: Int, column: Int, row: Int) {
+        private mutating func store(_ coefficients: [Int16], quant: [Int], component: Int, column: Int, row: Int) {
             let width = planeWidths[component]
             if scale == .eighth {
                 // The DC coefficient is 8x the block mean (T.81's DCT scaling).
-                let mean = Double(coefficients[0] * quant[0]) / 8 + 128
+                let mean = Double(Int(coefficients[0]) * quant[0]) / 8 + 128
                 planes[component][row * width + column] = UInt8(clamping: Int(mean.rounded()))
                 return
             }
-            var dequantized = [Double](repeating: 0, count: 64)
-            for i in 0..<64 { dequantized[i] = Double(coefficients[i] * quant[i]) }
-            let samples = InverseDCT.transform(dequantized)
-            for y in 0..<8 {
-                let rowStart = (row * 8 + y) * width + column * 8
-                for x in 0..<8 {
-                    planes[component][rowStart + x] = UInt8(clamping: Int((samples[y * 8 + x] + 128).rounded()))
+            let blockStart = row * 8 * width + column * 8
+            coefficients.withUnsafeBufferPointer { coefficients in
+                quant.withUnsafeBufferPointer { quant in
+                    planes[component].withUnsafeMutableBufferPointer { plane in
+                        guard let input = coefficients.baseAddress, let table = quant.baseAddress, let output = plane.baseAddress else { return }
+                        JPEGInverseDCT.transform(coefficients: input, quant: table, output: output + blockStart, stride: width)
+                    }
                 }
             }
         }
@@ -463,41 +461,4 @@ public enum JPEGDecoder {
         35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
         58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
     ]
-}
-
-/// The 8x8 inverse DCT (T.81 A.3.3), separable, with a precomputed cosine
-/// table.
-enum InverseDCT {
-    /// `cosines[x * 8 + u] == C(u) * cos((2x + 1) * u * pi / 16) / 2`, so
-    /// one pass over rows and one over columns give the full transform.
-    private static let cosines: [Double] = {
-        var table = [Double](repeating: 0, count: 64)
-        for x in 0..<8 {
-            for u in 0..<8 {
-                let c: Double = u == 0 ? 1 / 2.0.squareRoot() : 1
-                table[x * 8 + u] = c * cos(Double(2 * x + 1) * Double(u) * Double.pi / 16) / 2
-            }
-        }
-        return table
-    }()
-
-    static func transform(_ coefficients: [Double]) -> [Double] {
-        var rows = [Double](repeating: 0, count: 64)
-        for v in 0..<8 {
-            for x in 0..<8 {
-                var sum = 0.0
-                for u in 0..<8 { sum += cosines[x * 8 + u] * coefficients[v * 8 + u] }
-                rows[v * 8 + x] = sum
-            }
-        }
-        var samples = [Double](repeating: 0, count: 64)
-        for y in 0..<8 {
-            for x in 0..<8 {
-                var sum = 0.0
-                for v in 0..<8 { sum += cosines[y * 8 + v] * rows[v * 8 + x] }
-                samples[y * 8 + x] = sum
-            }
-        }
-        return samples
-    }
 }
