@@ -13,7 +13,9 @@
 
 A Swift library and CLI for spotting signs of digital manipulation in still images. It runs eight independent forensic techniques (Error Level Analysis, EXIF/metadata inconsistency checks, copy-move/clone detection, double JPEG compression detection, PRNU sensor-noise analysis, CFA demosaicing consistency, JPEG ghost detection, and EXIF thumbnail consistency), plus a check for statistical signals consistent with a fully AI-generated image and a fast noise-level consistency pre-check, and rolls the results into a single 0-100 suspicion score plus an itemized, human-readable report.
 
-Pure Swift and C, no Apple-only frameworks. Builds and tests on macOS and Linux. Reads BMP and PPM/PGM natively, JPEG metadata, and HEIF/HEIC (the iPhone default) and WebP through libheif and libwebp when they're installed. See [Supported Formats](#supported-formats). Video files (MP4, MOV, MKV, WebM, AVI, MPEG-TS, ...) are analyzed too, frame by frame and across frames, and so are audio files (WAV, MP3, AAC/M4A, FLAC, Ogg, ...) and videos' soundtracks, when FFmpeg is installed. See [Video Forensics](#video-forensics) and [Audio Forensics](#audio-forensics).
+Pure Swift and C, no Apple-only frameworks. Builds and tests on macOS and Linux. Decodes JPEG (baseline and progressive) and PNG in pure Swift, BMP and PPM/PGM natively, and HEIF/HEIC (the iPhone default) and WebP through libheif and libwebp when they're installed. See [Supported Formats](#supported-formats). Video files (MP4, MOV, MKV, WebM, AVI, MPEG-TS, ...) are analyzed too, frame by frame and across frames, and so are audio files (WAV, MP3, AAC/M4A, FLAC, Ogg, ...) and videos' soundtracks, when FFmpeg is installed. See [Video Forensics](#video-forensics) and [Audio Forensics](#audio-forensics).
+
+> **Changed in 3.7: JPEG files are now fully analyzed.** Before 3.7, ForensicLens couldn't decode JPEG pixels, so a JPEG got only its EXIF metadata and thumbnail checked, and every pixel detector skipped it. Now JPEG pixels are decoded and every detector runs on them. **The score of the same JPEG will change** -- usually upward, since several more detectors weigh in -- so a `--fail-threshold` check (in CI, the GitHub Action, or the pre-commit hook) that passed on a JPEG may now fail. Set `decoding.jpegPixels: false` in `forensiclens.yaml` to get the old metadata-only analysis back (see the [configuration reference](#configuration-reference-forensiclensyaml)). The detectors' thresholds were developed on synthetic images, and no accuracy figure for JPEG input has been measured; see [Supported Formats](#supported-formats) for what decodes and the limitations.
 
 ## Why eight techniques instead of one
 
@@ -140,13 +142,13 @@ Above a configurable size threshold, `ForensicLensEngine` routes an image throug
 | Analyzer | What it looks for | Needs decoded pixels? | Needs EXIF? |
 |---|---|:---:|:---:|
 | Error Level Analysis | Regions with a compression-error signature inconsistent with the rest of the image | Yes (not applicable to HEIF/WebP) | No |
-| EXIF / Metadata | Editing-software signatures, impossible or drifted timestamps, missing camera fields, cross-field inconsistencies (GPS vs. capture timestamp, GPS vs. camera identity, GPS altitude sign, editing software vs. unedited-camera claim) | No | Yes (JPEG, HEIF, WebP) |
+| EXIF / Metadata | Editing-software signatures, impossible or drifted timestamps, missing camera fields, cross-field inconsistencies (GPS vs. capture timestamp, GPS vs. camera identity, GPS altitude sign, editing software vs. unedited-camera claim) | No | Yes (JPEG, PNG, HEIF, WebP) |
 | Copy-Move (Clone) Detection | Duplicated regions pasted elsewhere in the same image: exact copies via block matching, plus rotated and/or rescaled copies via keypoint matching and RANSAC (reports the recovered rotation and scale) | Yes | No |
 | Double JPEG Compression Detection | A periodic pattern in a DCT coefficient's histogram, left behind when a JPEG is decompressed, edited, and re-compressed a second time | Yes (JPEG only; not applicable to HEIF/WebP) | No |
 | PRNU Sensor Noise Analysis | Blocks whose sensor-noise level or correlation structure doesn't match the rest of the image; optionally, whether the image carries a known camera's PRNU fingerprint (`--reference`) | Yes | No |
 | CFA Demosaicing Consistency | Blocks missing the period-2 Bayer interpolation pattern the rest of the image shows, or carrying it on a shifted grid | Yes (RGB only) | No |
 | JPEG Ghost Detection | Blocks whose JPEG "ghost" (the quality at which re-compression changes them least) differs from the rest of the image's | Yes (JPEG-derived only; not applicable to HEIF/WebP) | No |
-| EXIF Thumbnail Consistency | An embedded EXIF thumbnail whose content or aspect ratio no longer matches the main image | No for JPEG (decodes it itself); yes for HEIF/WebP | Yes (JPEG, HEIF, or WebP with a thumbnail) |
+| EXIF Thumbnail Consistency | An embedded EXIF thumbnail whose content or aspect ratio no longer matches the main image | No for JPEG (decodes it itself); yes for PNG, HEIF and WebP | Yes (JPEG, PNG, HEIF, or WebP with a thumbnail) |
 | AI-Generated Image Signals | Statistical signals consistent with GAN/diffusion generation: upsampling-lattice spectral peaks plus no camera sensor noise anywhere in the frame (classical signal analysis, not a classifier; signals, not verdicts) | Yes | No |
 | Noise-Level Consistency | Blocks with noticeably less noise (too smooth) or more noise (too noisy) than the rest of the image; a fast pre-check alongside PRNU, not a replacement | Yes | No |
 
@@ -161,6 +163,7 @@ Above a configurable size threshold, `ForensicLensEngine` routes an image throug
 | CI / pre-commit integration (GitHub Action, pre-commit hook, `--fail-threshold`) | Yes |
 | Cross-platform (macOS / Linux) | Yes |
 | Browser demo (WebAssembly, analysis runs client-side) | Yes, see [Web Demo](#web-demo) |
+| JPEG and PNG input, decoded in pure Swift (baseline and progressive JPEG; every PNG color type and depth, interlaced or not) | Yes, on every platform, WebAssembly included; see [Supported Formats](#supported-formats) |
 | HEIF/HEIC and WebP input | Yes, with libheif / libwebp installed (loaded at run time; see [Supported Formats](#supported-formats)) |
 | Calibrated confidence score with a plain-language explanation (brief or full) and a technical appendix | Yes, see [Confidence Scoring and Reports](#confidence-scoring-and-reports) |
 | Video files: image checks on sampled frames, encoding-structure and cross-frame sensor-noise checks, timeline report | Yes, with FFmpeg installed (run as separate processes; see [Video Forensics](#video-forensics)) |
@@ -168,14 +171,14 @@ Above a configurable size threshold, `ForensicLensEngine` routes an image throug
 | Signed chain-of-custody records for reports (Ed25519, optional RFC 3161 timestamps) | Yes, see [Chain of Custody & Report Signing](#chain-of-custody--report-signing) |
 | Third-party detector plugins: versioned API, manifest validated before loading, per-plugin timeout, crash isolation | Yes, on macOS and Linux; see [Plugin API](#plugin-api). Not sandboxed: install only plugins you trust |
 | Review dashboard for batches: overview, region overlays and timelines, side-by-side comparison, reviewer notes, JSON and CSV export | Yes, served locally by `forensiclens-server` on macOS, Linux and Docker; see [Review Dashboard](#review-dashboard) |
-| Third-party dependencies | None for the image library; the CLI's report signing uses swift-crypto. libheif, libwebp, and FFmpeg are optional at run time |
+| Third-party dependencies | None for the image library (the JPEG and PNG decoders, inflate included, are part of it); the CLI's report signing uses swift-crypto. libheif, libwebp, and FFmpeg are optional at run time |
 
 ### HTML visual report
 
 Text and JSON reports say *what* was flagged; the HTML report shows *where*. `--html-report` writes a single `.html` file that opens in any browser, with nothing else to ship alongside it:
 
 - **Suspicion score** and verdict at the top, color-coded by severity.
-- **The analyzed image**, embedded directly in the page as a base64 `data:` URI (BMP, JPEG, and WebP are embedded byte-for-byte; PPM/PGM and HEIF/HEIC, which most browsers can't display, are converted to BMP from the already-decoded pixels).
+- **The analyzed image**, embedded directly in the page as a base64 `data:` URI (JPEG, PNG, BMP, and WebP are embedded byte-for-byte; PPM/PGM and HEIF/HEIC, which most browsers can't display, are converted to BMP from the already-decoded pixels). A JPEG is shown upright from its EXIF orientation, as browsers show it, and the overlay turns with it.
 - **Semi-transparent overlay boxes** on the image for every region an analyzer flagged, one color per analyzer: orange for Error Level Analysis, blue for copy-move (clone) detection -- both the source block and its copy -- purple for double JPEG compression, whose evidence is image-wide, so its box covers the whole area the DCT histogram was sampled from, green for PRNU sensor-noise analysis (one box per noise-inconsistent block, plus the analyzed area when an image fails a `--reference` camera check), pink for CFA demosaicing consistency (one box per block whose Bayer pattern is missing or misaligned), teal for JPEG ghost detection (one box per block compressed at a different quality than the rest of the image), indigo for EXIF thumbnail consistency, one box around the part of the image that differs most from its thumbnail, amber for AI-generated image signals, one box around the crop whose spectrum showed upsampling-lattice peaks, and green-teal for noise-level consistency (one box per block that's too smooth or too noisy).
 - **A checkbox per analyzer** above the image to show or hide that layer (a few lines of inline JavaScript, no libraries), plus a legend mapping each color to its analyzer.
 - **"What this means"**: the calibrated confidence and the plain-language explanation (headline, summary, key findings, caveats, and at full verbosity a collapsible check-by-check walkthrough). See [Confidence Scoring and Reports](#confidence-scoring-and-reports).
@@ -312,12 +315,15 @@ Examples:
 
 ```sh
 # Full combined report, plain text
-forensiclens-cli report photo.bmp
+forensiclens-cli report photo.jpg
 
 # The same, with a check-by-check walkthrough in the plain-language explanation,
 # or with only the calibrated confidence and technical details
-forensiclens-cli report photo.bmp --narrative full
-forensiclens-cli report photo.bmp --narrative off
+forensiclens-cli report photo.jpg --narrative full
+forensiclens-cli report photo.jpg --narrative off
+
+# A PNG (screenshots, exports, a JPEG saved losslessly): every check runs on it too
+forensiclens-cli report screenshot.png
 
 # An iPhone photo (HEIC) or a WebP image: decoded through libheif / libwebp,
 # with no extra flags (see Supported Formats)
@@ -328,20 +334,20 @@ forensiclens-cli report image.webp
 forensiclens-cli formats
 
 # Just clone detection, as JSON
-forensiclens-cli clone photo.ppm --json
+forensiclens-cli clone photo.jpg --json
 
 # Clone detection with block matching only (skips the rotation/scale-tolerant pass)
-forensiclens-cli clone photo.ppm --no-feature-matching
+forensiclens-cli clone photo.jpg --no-feature-matching
 
 # PRNU sensor-noise consistency only, then also against a known camera's fingerprint
-forensiclens-cli prnu photo.ppm
-forensiclens-cli prnu photo.ppm --reference camera-reference/
+forensiclens-cli prnu photo.jpg
+forensiclens-cli prnu photo.jpg --reference camera-reference/
 
 # CFA demosaicing consistency only
 forensiclens-cli cfa photo.bmp
 
-# JPEG ghost detection only (on pixels decoded from a JPEG, e.g. a BMP converted from it)
-forensiclens-cli jpegghost photo-from-jpeg.bmp
+# JPEG ghost detection only
+forensiclens-cli jpegghost photo.jpg
 
 # EXIF thumbnail consistency only (straight on the camera JPEG)
 forensiclens-cli thumbnail camera-photo.jpg
@@ -353,7 +359,7 @@ forensiclens-cli aigenerated render.bmp
 forensiclens-cli noiselevel photo.ppm
 
 # Custom thresholds
-forensiclens-cli report photo.bmp --config strict.yaml
+forensiclens-cli report photo.jpg --config strict.yaml
 
 # Recursively scan a folder of images, sorted by suspicion score
 # (JPEG, PNG, HEIC/HEIF, and WebP files are picked up by default)
@@ -366,7 +372,7 @@ forensiclens-cli batch photos/ --no-recursive --extensions bmp,ppm
 forensiclens-cli batch photos/ --format json --output report.json
 
 # Visual HTML report with flagged regions overlaid on the image
-forensiclens-cli report photo.bmp --html-report photo-report.html
+forensiclens-cli report photo.jpg --html-report photo-report.html
 
 # One HTML report per image scoring above 45, plus reports/index.html
 forensiclens-cli batch photos/ --html-report-dir reports/ --html-report-threshold 45
@@ -375,8 +381,8 @@ forensiclens-cli batch photos/ --html-report-dir reports/ --html-report-threshol
 forensiclens-cli batch new-1.jpg new-2.jpg --fail-threshold 70
 
 # Compare tiled vs. non-tiled output on the same large image
-forensiclens-cli report large-photo.bmp --tile-size 512
-forensiclens-cli report large-photo.bmp --no-tiling
+forensiclens-cli report large-photo.jpg --tile-size 512
+forensiclens-cli report large-photo.jpg --no-tiling
 ```
 
 `batch` reuses the exact same `ForensicLensEngine` pipeline the single-image commands do -- every image is decoded and run through every enabled analyzer, then combined into a `ForensicReport` -- just fanned out concurrently across a whole directory instead of one file at a time. A file that fails to decode (or throws during analysis) is logged to stderr with its path and the reason, then skipped; it never aborts the rest of the batch. Progress ("42/500 processed") and per-file skip warnings go to stderr, so they never contaminate the report on stdout or in `--output`.
@@ -1489,6 +1495,9 @@ report:
   narrative: true                # false = no plain-language explanation; the calibrated confidence is always included
   narrativeVerbosity: brief      # brief | full (full adds a check-by-check walkthrough); --narrative overrides both
 
+decoding:
+  jpegPixels: true               # false = the 3.6 behavior: JPEGs get metadata-only analysis (EXIF, thumbnail), pixel detectors skip them
+
 video:                           # video files only; see "Video Forensics"
   enabled: true                  # false = refuse video input with a message
   sampleEverySeconds: 2          # one frame every N seconds (--sample-every)
@@ -1517,7 +1526,7 @@ Deeper trade-off discussion lives in [`docs/algorithms.md`](docs/algorithms.md) 
 
 - **Tiled processing for large images.** Every analyzer below is written and tested against a whole image, and stays that way -- tiling lives entirely in `Sources/ForensicLens/Tiling`, outside the analyzers themselves. Once an image's larger dimension exceeds `tilingThreshold`, `ForensicLensEngine` splits it into overlapping tiles (`tileSize` core, `tileOverlap` of extra context on each side) instead of decoding and holding the whole thing as one block, which is what actually bounds peak memory on a very large input. ELA and double-compression detection run unmodified against each tile and get merged back into one image-wide finding (`SpatialTileMerger`), taking the strongest tile's score plus a small corroboration bonus from other hot tiles rather than summing every tile -- summing would double-count a real anomaly caught independently by two overlapping tiles. `tileOverlap` defaults to 64px and must stay a multiple of 8: both analyzers work in JPEG's native 8x8 DCT block grid, and a non-8-aligned overlap would shift that grid out of phase at a tile boundary, showing up as a spurious seam of recompression error. **Clone detection gets different treatment, and it's a correctness guarantee, not just a performance detail:** its candidate-block fingerprint index is built and searched globally across every tile rather than reset per tile, so a copy-move whose source and pasted copy land in two distant tiles is still found -- see `TiledCloneDetection`'s doc comment. Metadata analysis isn't tiled at all; it just reads EXIF once from the whole file, same as always. Tiling is fully transparent to the CLI: `report`, `ela`, `clone`, etc., and `batch`, all go through the same `ForensicLensEngine.run`, with no separate tiled code path to opt into. Use `--tile-size <n>` / `--no-tiling` to force one path or the other for comparison.
 - **ELA** doesn't rely on a real JPEG codec. It simulates a JPEG-style lossy recompression pass (block DCT, quantize at a configured quality, dequantize, inverse DCT) directly against the decoded pixel buffer, which is the exact lossy step ELA actually depends on. That's what lets it run against any format this package can decode, not just JPEG. Rather than trusting a single arbitrarily-chosen quality, it recompresses at every quality listed in `elaQualityLevels` (default `[70, 80, 90]`) and combines the resulting error maps: each pixel's combined error is scaled by the *fraction* of quality levels that independently flagged it as an outlier, so a region that's only hot at one quality level gets suppressed toward the noise floor, while a region that's hot at every configured level keeps its full weight. That cross-level consistency, not the single noisiest level, is what drives the suspicion score -- see `ELAAnalyzer.combine`'s doc comment for the full reasoning. Scanning at N quality levels costs roughly N times the work of the old single-quality pass.
-- **Metadata analysis** reads EXIF straight out of the raw file bytes, from the `APP1` marker segment, so it works even on JPEGs whose pixel data this package can't decode. Beyond flagging individual fields (missing, malformed, editing-software signatures), it also runs cross-field checks that compare related values against each other, since two contradicting fields are a stronger tampering signal than either looks alone: GPS timestamp vs. `DateTimeOriginal` (default 5-minute tolerance -- see `MetadataAnomaly.gpsTimestampDrift`'s doc comment for why this assumes both clocks read the same wall-clock time, and its limits on cameras set to local time), `DateTimeDigitized` vs. `DateTimeOriginal` drift (default 5 minutes), GPS location present without camera Make/Model or vice versa (asymmetric weighting -- GPS without an identified device is the more surprising direction), `GPSAltitude` decoding negative without `GPSAltitudeRef` indicating "below sea level", and a `Software` tag naming an editor while Make/Model/Lens and an unchanged `ModifyDate` still claim an untouched camera original.
+- **Metadata analysis** reads EXIF straight out of the raw file bytes, from the `APP1` marker segment (or a PNG's `eXIf` chunk, a HEIF `Exif` item, a WebP `EXIF` chunk), so it works even on JPEGs whose pixels can't be decoded, such as CMYK ones. Beyond flagging individual fields (missing, malformed, editing-software signatures), it also runs cross-field checks that compare related values against each other, since two contradicting fields are a stronger tampering signal than either looks alone: GPS timestamp vs. `DateTimeOriginal` (default 5-minute tolerance -- see `MetadataAnomaly.gpsTimestampDrift`'s doc comment for why this assumes both clocks read the same wall-clock time, and its limits on cameras set to local time), `DateTimeDigitized` vs. `DateTimeOriginal` drift (default 5 minutes), GPS location present without camera Make/Model or vice versa (asymmetric weighting -- GPS without an identified device is the more surprising direction), `GPSAltitude` decoding negative without `GPSAltitudeRef` indicating "below sea level", and a `Software` tag naming an editor while Make/Model/Lens and an unchanged `ModifyDate` still claim an untouched camera original.
 - **Clone detection** runs in two passes that report into one `clone` finding.
   - **Block matching (fast path, always on).** Slides a `blockSize` window across the image, fingerprints each block as a coarse 4x4 grid of average brightness, and reports pairs of distant blocks whose fingerprints are nearly identical. It filters out flat, low-variance blocks before comparing anything. Skip that step and a clear sky or a plain wall would "match" itself thousands of times over and swamp any real finding. It's cheap and precise for the common case, a patch pasted back unmodified, but it compares pixels at a fixed orientation and scale. A patch that was rotated even a few degrees, or resized, before pasting no longer matches its source block-for-block, and this pass misses it.
   - **Rotation/scale-tolerant feature matching (second pass, on by default).** This catches the case above. `FeatureCloneDetector` finds Harris corners across a 5-level image pyramid (each level 1/1.2 the size of the last), gives each corner an orientation from its intensity centroid, and describes it with a 256-bit BRIEF descriptor whose sampling pattern is rotated to that orientation. This is the ORB recipe, implemented in plain Swift. The same physical corner therefore gets nearly the same descriptor in a rotated or rescaled copy. Every keypoint is matched against every other keypoint in the same image, using a ratio test and skipping keypoints too close together. `RANSACAffineEstimator` then searches those matches for one affine transform that a large group of them agrees on, to within `ransacReprojectionThreshold` pixels. Coincidental matches scatter with no common geometry, while a real clone's matches all move together, so a consensus of at least `minimumMatchedKeypoints` matches confirms a clone pair. It also recovers the rotation angle and scale factor between the two regions, which the report includes ("...under a rotation of 30.0 degrees and a scale of 1.25x..."). Each pair's source and copy are reported as regions, drawn as overlays in the HTML report like block matches. The search repeats after removing each confirmed pair's matches, so several independent clones can be found in one image. The two passes look for the same kind of edit, so the finding's score is the higher of the two passes' scores (same 0-100 formula: area covered plus amount of evidence), not their sum.
@@ -1644,7 +1653,7 @@ thumbnail:
   similarityThreshold: 0.8   # more sensitive (default 0.7)
 ```
 
-**How it works.** The thumbnail's bytes come from IFD1 through the same `ExifReader` metadata analysis uses, extended to follow IFD0's link to IFD1. Both images are decoded with a small baseline JPEG decoder, `JPEGDecoder` in the `ImageDecoding` module (luminance only). The main image is decoded at 1/8 scale (just each 8x8 block's mean, no inverse DCT) whenever that's still at least the thumbnail's size, which skips most of the decoding work. Black letterbox or pillarbox bars are trimmed off the thumbnail, since some cameras put a 3:2 photo's preview in a fixed 4:3 frame. Then the main image is area-resampled to the thumbnail's content size, and the two are compared with normalized cross-correlation. That's computed over the whole picture and over each cell of a 4x4 grid, and the score is the lowest of these. NCC ignores brightness and contrast, so a camera's separate tone curve for previews and the thumbnail's own heavy compression don't count. The per-cell part is what catches local edits. In testing (a 512x384 scene, 64x48 thumbnail), pasting a 128px object into the main image only moved the global correlation from 0.98 to 0.94, but its cell dropped to 0.11. A 64px object gave 0.47, while unedited images' worst cells stayed at about 0.91 to 0.96. A perceptual hash was the alternative. It's coarser and can't say where two images differ, while the grid can point at the area.
+**How it works.** The thumbnail's bytes come from IFD1 through the same `ExifReader` metadata analysis uses, extended to follow IFD0's link to IFD1. Both images are decoded by `JPEGDecoder` in the `ImageDecoding` module, luminance only for this comparison. The main image is decoded at 1/8 scale (just each 8x8 block's mean, no inverse DCT) whenever that's still at least the thumbnail's size, which skips most of the decoding work. Black letterbox or pillarbox bars are trimmed off the thumbnail, since some cameras put a 3:2 photo's preview in a fixed 4:3 frame. Then the main image is area-resampled to the thumbnail's content size, and the two are compared with normalized cross-correlation. That's computed over the whole picture and over each cell of a 4x4 grid, and the score is the lowest of these. NCC ignores brightness and contrast, so a camera's separate tone curve for previews and the thumbnail's own heavy compression don't count. The per-cell part is what catches local edits. In testing (a 512x384 scene, 64x48 thumbnail), pasting a 128px object into the main image only moved the global correlation from 0.98 to 0.94, but its cell dropped to 0.11. A 64px object gave 0.47, while unedited images' worst cells stayed at about 0.91 to 0.96. A perceptual hash was the alternative. It's coarser and can't say where two images differ, while the grid can point at the area.
 
 **Two separate signals**, reported as separately labeled indicators because they mean different things:
 
@@ -1670,7 +1679,7 @@ The result is one whole-image finding, not a per-block map: there's one thumbnai
 - **Small edits are invisible** at thumbnail resolution. In testing, with a 64x48 thumbnail of a 512x384 image, a 32px object (4 thumbnail pixels across) only moved its cell's similarity to 0.90, above the threshold, while a 64px one (8 thumbnail pixels) was caught at 0.47. With the more common 160x120 thumbnails of multi-megapixel photos, the smallest detectable edit is a similar share of the frame: a few percent of its width.
 - An image **rotated after capture** without updating the thumbnail reads as both an aspect-ratio and a content mismatch.
 
-**The JPEG decoder.** `JPEGDecoder` is pure Swift with no new dependency. It handles baseline and extended sequential Huffman JPEGs: 8-bit, grayscale or YCbCr (or RGB by an Adobe marker), any chroma subsampling, and restart markers. While writing it, it was cross-checked against Windows' own JPEG codec (GDI+). It matched GDI+'s decoding of the same files to within 0.4 gray levels on average (4:4:4), and to within 0.2 levels for 1/8-scale luminance. The tests embed a JPEG written by GDI+ alongside round trips through a test-only encoder. On purpose, `ImageData.load` doesn't use it yet. Turning it on there would make ELA, clone detection, PRNU, CFA, and JPEG ghost detection start scoring every JPEG file, which changes existing results (and CI `--fail-threshold` outcomes) and deserves its own release.
+**The JPEG decoder.** `JPEGDecoder` is pure Swift with no new dependency. It handles baseline, extended sequential and progressive Huffman JPEGs, in one scan or several: 8-bit, grayscale or YCbCr (or RGB by an Adobe marker), any chroma subsampling, and restart markers. Its IDCT and chroma upsampling follow libjpeg-turbo's defaults (islow, fancy upsampling). While writing it, it was cross-checked against Windows' own JPEG codec (GDI+). It matched GDI+'s decoding of the same files to within 0.4 gray levels on average (4:4:4), and to within 0.2 levels for 1/8-scale luminance. The tests embed a JPEG written by GDI+ alongside round trips through a test-only encoder, and since 3.7 they compare it against libjpeg-turbo's output for a set of reference files (see [Supported Formats](#supported-formats)). Since 3.7 `ImageData.load` uses it for every JPEG, so ELA, clone detection, PRNU, CFA and JPEG ghost detection score JPEG files; `decoding.jpegPixels: false` turns that off.
 
 **Cost.** One header parse, a full decode of a ~160x120 thumbnail, and an entropy decode of the main image without inverse transforms. That's linear in file size, and much cheaper than any pixel analyzer. It doesn't appear in the benchmark table, whose synthetic PPM images carry no EXIF.
 
