@@ -222,6 +222,7 @@ swift build -c release
 forensiclens-cli <command> <image-path> [--json] [--config <path>] [--html-report <path>]
 forensiclens-cli batch <directory|file>... [options]
 forensiclens-cli formats
+forensiclens-cli info <image-path> [--json] [--config <path>]
 
 COMMANDS:
   report              Run every enabled analyzer and print a combined report.
@@ -243,6 +244,9 @@ COMMANDS:
   batch               Scan directories and/or image files and print one summary report.
   formats             List the image formats this build handles, and whether the
                        libheif/libwebp libraries for HEIF/HEIC and WebP were found.
+  info                Describe an image without analyzing it: format, size, whether
+                       its pixels decode (and why not), and for a JPEG its coding,
+                       chroma subsampling and estimated quality.
   help                Show usage.
 
 OPTIONS (report / ela / metadata / clone / doublecompression / prnu / cfa / jpegghost / thumbnail / aigenerated / noiselevel):
@@ -332,6 +336,10 @@ forensiclens-cli report image.webp
 
 # Which formats this build can decode, and whether libheif/libwebp were found
 forensiclens-cli formats
+# What ForensicLens makes of one file before analyzing it: format, size, whether
+# its pixels decode (and why not), and for a JPEG its coding and estimated quality
+forensiclens-cli info photo.jpg
+forensiclens-cli info photo.jpg --json
 
 # Just clone detection, as JSON
 forensiclens-cli clone photo.jpg --json
@@ -1862,6 +1870,8 @@ TIFF, AVIF, GIF, and other formats aren't supported: they fail with an "unrecogn
 JPEG pixels are decoded in pure Swift, with no codec library: baseline and extended sequential (SOF0/SOF1), multi-scan sequential, and progressive JPEG (SOF2, spectral selection and successive approximation); grayscale, YCbCr, and RGB (per an Adobe `APP14` marker or `R`/`G`/`B` component IDs); every common chroma subsampling (4:4:4, 4:2:2, 4:2:0, 4:4:0, 4:1:1, and other integral factors); and restart markers. The inverse DCT, chroma upsampling, and color conversion follow libjpeg-turbo's defaults (islow IDCT, "fancy" upsampling).
 
 These variants aren't decoded: CMYK and YCCK (four components), 12-bit samples, lossless, hierarchical, and arithmetic-coded JPEG. Such a file still loads: its EXIF metadata and thumbnail are analyzed as usual, and every pixel analyzer reports that it couldn't run, with the reason ("Unsupported image format variant: JPEG with CMYK or YCCK color (four components)"). A damaged or truncated JPEG is treated the same way.
+
+To check a particular file, `forensiclens-cli info photo.jpg` prints whether its pixels decode (and if not, why), whether it's baseline or progressive, its chroma subsampling, and the quality it was saved at, estimated from its quantization table by matching the standard IJG tables (exact for files written by libjpeg and most software built on it; for cameras with their own tables it's the nearest IJG quality, only a rough guide).
 
 ### PNG
 
