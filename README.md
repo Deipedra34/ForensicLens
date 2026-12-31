@@ -177,7 +177,7 @@ Above a configurable size threshold, `ForensicLensEngine` routes an image throug
 
 Text and JSON reports say *what* was flagged; the HTML report shows *where*. `--html-report` writes a single `.html` file that opens in any browser, with nothing else to ship alongside it:
 
-- **Suspicion score** and verdict at the top, color-coded by severity.
+- **Suspicion score** and verdict at the top, color-coded by severity, with a line giving the file's format, size and, for a JPEG, the quality it was saved at (estimated from its quantization table). If the pixels couldn't be decoded, a notice says every score on the page comes from metadata checks alone, and why.
 - **The analyzed image**, embedded directly in the page as a base64 `data:` URI (JPEG, PNG, BMP, and WebP are embedded byte-for-byte; PPM/PGM and HEIF/HEIC, which most browsers can't display, are converted to BMP from the already-decoded pixels). A JPEG is shown upright from its EXIF orientation, as browsers show it, and the overlay turns with it.
 - **Semi-transparent overlay boxes** on the image for every region an analyzer flagged, one color per analyzer: orange for Error Level Analysis, blue for copy-move (clone) detection -- both the source block and its copy -- purple for double JPEG compression, whose evidence is image-wide, so its box covers the whole area the DCT histogram was sampled from, green for PRNU sensor-noise analysis (one box per noise-inconsistent block, plus the analyzed area when an image fails a `--reference` camera check), pink for CFA demosaicing consistency (one box per block whose Bayer pattern is missing or misaligned), teal for JPEG ghost detection (one box per block compressed at a different quality than the rest of the image), indigo for EXIF thumbnail consistency, one box around the part of the image that differs most from its thumbnail, amber for AI-generated image signals, one box around the crop whose spectrum showed upsampling-lattice peaks, and green-teal for noise-level consistency (one box per block that's too smooth or too noisy).
 - **A checkbox per analyzer** above the image to show or hide that layer (a few lines of inline JavaScript, no libraries), plus a legend mapping each color to its analyzer.
@@ -386,6 +386,8 @@ forensiclens-cli report large-photo.jpg --no-tiling
 ```
 
 `batch` reuses the exact same `ForensicLensEngine` pipeline the single-image commands do -- every image is decoded and run through every enabled analyzer, then combined into a `ForensicReport` -- just fanned out concurrently across a whole directory instead of one file at a time. A file that fails to decode (or throws during analysis) is logged to stderr with its path and the reason, then skipped; it never aborts the rest of the batch. Progress ("42/500 processed") and per-file skip warnings go to stderr, so they never contaminate the report on stdout or in `--output`.
+
+A JPEG whose pixels can't be decoded (CMYK, 12-bit, lossless or arithmetic-coded, or any JPEG with `decoding.jpegPixels: false`) isn't skipped: it's scored from its metadata, like every JPEG before 3.7. Since a score like that says little about the pixels, the batch says so: a warning on stderr, "(N from metadata only)" in the text summary line and a note on that row, and `metadataOnlyCount` plus a per-file `metadataOnlyReason` in JSON. The single-image commands print the same warning on stderr.
 
 `batch` takes any mix of directories (scanned for matching extensions, recursively unless `--no-recursive`) and individual image files. That's how the GitHub Action and pre-commit hook pass it just the changed or staged images.
 
@@ -1987,7 +1989,7 @@ The benchmark above measures how *fast* ForensicLens is. `forensiclens-eval` mea
    images/Tp_D_NRN_S_N_ani00018_sec00096_00138.bmp,tampered
    ```
 
-A missing `authentic/` or `tampered/` folder, an empty class, a malformed manifest line, or an unknown label stops the run with an error naming the problem (and the manifest line number, where relevant). An individual unreadable or undecodable image, on the other hand, is logged as a warning, skipped, excluded from the metrics, and listed under `skipped` in the JSON report -- exactly like `batch`.
+A missing `authentic/` or `tampered/` folder, an empty class, a malformed manifest line, or an unknown label stops the run with an error naming the problem (and the manifest line number, where relevant). An individual unreadable or undecodable image, on the other hand, is logged as a warning, skipped, excluded from the metrics, and listed under `skipped` in the JSON report -- exactly like `batch`. A JPEG that could only be scored from its metadata (see `batch` under [CLI usage](#cli-usage)) is kept in the metrics, but the report counts such images (`counts.metadataOnly`), notes them under the header, and marks each sample with `metadataOnlyReason` in JSON, so you can see how many of the scores rest on metadata alone.
 
 ### Using CASIA
 
