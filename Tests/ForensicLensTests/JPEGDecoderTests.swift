@@ -219,6 +219,35 @@ final class JPEGDecoderTests: XCTestCase {
         }
     }
 
+    func testOversizedFrameIsRefusedBeforeDecoding() {
+        // 65535 x 65535: over four billion pixels, from a 20-byte header.
+        let jpeg: [UInt8] = [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9]
+        XCTAssertThrowsError(try JPEGDecoder.decode(jpeg)) { error in
+            XCTAssertEqual(error as? JPEGDecodingError, .unsupported("image larger than \(DecodingLimits.maximumPixelCount) pixels"))
+        }
+    }
+
+    func testEndlessScansAreCutOff() throws {
+        // A valid progressive 8x8 grayscale image whose one-bit DC
+        // refinement scan is repeated far more often than any encoder would.
+        var jpeg: [UInt8] = [0xFF, 0xD8]
+        jpeg += [0xFF, 0xDB, 0x00, 0x43, 0x00] + [UInt8](repeating: 1, count: 64)
+        jpeg += [0xFF, 0xC2, 0x00, 0x0B, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00]
+        // DC table: one code of length 1 for category 0.
+        jpeg += [0xFF, 0xC4, 0x00, 0x14, 0x00, 1] + [UInt8](repeating: 0, count: 15) + [0x00]
+        jpeg += [0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00]
+        for _ in 0..<(DecodingLimits.maximumJPEGScans + 5) {
+            jpeg += [0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x00, 0x10, 0x00]
+        }
+        jpeg += [0xFF, 0xD9]
+        XCTAssertThrowsError(try JPEGDecoder.decode(jpeg)) { error in
+            XCTAssertEqual(error as? JPEGDecodingError, .unsupported("more than \(DecodingLimits.maximumJPEGScans) scans"))
+        }
+        // Within the limit, the same file decodes.
+        let allowed = Array(jpeg.prefix(jpeg.count - 2 - 11 * 6)) + [0xFF, 0xD9]
+        XCTAssertNoThrow(try JPEGDecoder.decode(allowed))
+    }
+
     func testImageWithoutScanFailsCleanly() {
         XCTAssertThrowsError(try JPEGDecoder.decode([0xFF, 0xD8, 0xFF, 0xD9]))
     }

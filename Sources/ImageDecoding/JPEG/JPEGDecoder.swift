@@ -78,7 +78,7 @@ public enum JPEGDecoder {
 
     /// Images larger than this many pixels are refused rather than decoded,
     /// to keep a hostile or corrupt header from requesting gigabytes.
-    public static let maximumPixelCount = 1 << 28
+    public static let maximumPixelCount = DecodingLimits.maximumPixelCount
 
     /// Reads only the headers, up to the frame header.
     public static func frameInfo(_ data: [UInt8]) throws -> FrameInfo {
@@ -100,6 +100,7 @@ public enum JPEGDecoder {
         var tables = Tables()
         var frameDecoder: JPEGFrameDecoder?
         var reachedEnd = false
+        var scans = 0
         while let item = try markers.next() {
             let marker = item.marker, segment = item.segment
             if marker == 0xD9 {
@@ -111,6 +112,10 @@ public enum JPEGDecoder {
                 frameDecoder = JPEGFrameDecoder(frame: frame, scale: scale, output: output)
             } else if marker == 0xDA {
                 guard let decoder = frameDecoder else { throw JPEGDecodingError.corrupt("scan before frame header") }
+                scans += 1
+                guard scans <= DecodingLimits.maximumJPEGScans else {
+                    throw JPEGDecodingError.unsupported("more than \(DecodingLimits.maximumJPEGScans) scans")
+                }
                 let scan = try parseScan(segment, frame: decoder.frame)
                 var reader = JPEGBitReader(data: data, position: markers.position)
                 try decoder.decodeScan(scan, tables: tables, reader: &reader)
