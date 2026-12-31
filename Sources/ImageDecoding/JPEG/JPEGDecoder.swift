@@ -127,6 +127,7 @@ public enum JPEGDecoder {
         var scan: Scan?
         var restartInterval = 0
         var adobeTransform: Int?
+        var sawJFIF = false
     }
 
     static func parseHeaders(_ data: [UInt8], stopAtFrame: Bool) throws -> Header {
@@ -164,6 +165,10 @@ public enum JPEGDecoder {
             case 0xDD:
                 guard segment.count >= 2 else { throw JPEGDecodingError.corrupt("short restart interval segment") }
                 header.restartInterval = Int(segment[0]) << 8 | Int(segment[1])
+            case 0xE0:
+                if segment.count >= 5, Array(segment[0..<5]) == Array("JFIF\0".utf8) {
+                    header.sawJFIF = true
+                }
             case 0xEE:
                 if segment.count >= 12, Array(segment[0..<5]) == Array("Adobe".utf8) {
                     header.adobeTransform = Int(segment[11])
@@ -269,6 +274,8 @@ public enum JPEGDecoder {
         var planes: [[UInt8]]
         let planeWidths: [Int]
         let needed: [Bool]
+        /// Whether the three components are R, G and B rather than Y, Cb and Cr.
+        let rgbComponents: Bool
 
         init(data: [UInt8], header: Header, frame: Frame, scan: Scan, scale: Scale, output: Output) throws {
             self.header = header
@@ -287,7 +294,9 @@ public enum JPEGDecoder {
             mcusPerColumn = (frame.height + 8 * maxVertical - 1) / (8 * maxVertical)
             blockSide = scale == .full ? 8 : 1
 
-            let rgbComponents = frame.components.count == 3 && header.adobeTransform == 0
+            let rgbComponents = frame.components.count == 3
+                && JPEGColor.space(sawJFIF: header.sawJFIF, adobeTransform: header.adobeTransform, componentIDs: frame.components.map(\.id)) == .rgb
+            self.rgbComponents = rgbComponents
             var planes: [[UInt8]] = []
             var widths: [Int] = []
             var needed: [Bool] = []
@@ -402,55 +411,60 @@ public enum JPEGDecoder {
             let height = (frame.height + divisor - 1) / divisor
             let single = frame.components.count == 1
 
-            func sample(_ component: Int, _ x: Int, _ y: Int) -> Int {
+            /// Row `y` of `component`, scaled up to the full image width.
+            func row(_ component: Int, _ y: Int, into buffer: inout [UInt8]) {
                 let c = frame.components[component]
                 let horizontal = single ? 1 : c.horizontal
                 let vertical = single ? 1 : c.vertical
-                let planeX = x * horizontal / maxHorizontal
-                let planeY = y * vertical / maxVertical
-                return Int(planes[component][planeY * planeWidths[component] + planeX])
+                let planeRow = (y * vertical / maxVertical) * planeWidths[component]
+                for x in 0..<width {
+                    buffer[x] = planes[component][planeRow + x * horizontal / maxHorizontal]
+                }
             }
 
-            let rgbComponents = frame.components.count == 3 && header.adobeTransform == 0
+            var rows = [[UInt8]](repeating: [UInt8](repeating: 0, count: width), count: frame.components.count)
             if single || (output == .luminance && !rgbComponents) {
                 var pixels = [UInt8](repeating: 0, count: width * height)
                 for y in 0..<height {
-                    for x in 0..<width { pixels[y * width + x] = UInt8(sample(0, x, y)) }
+                    row(0, y, into: &rows[0])
+                    pixels.replaceSubrange((y * width)..<((y + 1) * width), with: rows[0])
                 }
                 return try PixelBuffer(width: width, height: height, channels: 1, pixels: pixels)
             }
 
             var rgb = [UInt8](repeating: 0, count: width * height * 3)
-            var luma = output == .luminance ? [UInt8](repeating: 0, count: width * height) : []
             for y in 0..<height {
-                for x in 0..<width {
-                    let first = Double(sample(0, x, y))
-                    let second = Double(sample(1, x, y))
-                    let third = Double(sample(2, x, y))
-                    let r: Double, g: Double, b: Double
-                    if rgbComponents {
-                        (r, g, b) = (first, second, third)
-                    } else {
-                        let cb = second - 128
-                        let cr = third - 128
-                        r = first + 1.402 * cr
-                        g = first - 0.344136 * cb - 0.714136 * cr
-                        b = first + 1.772 * cb
+                for component in 0..<3 { row(component, y, into: &rows[component]) }
+                let start = y * width * 3
+                if rgbComponents {
+                    for x in 0..<width {
+                        rgb[start + 3 * x] = rows[0][x]
+                        rgb[start + 3 * x + 1] = rows[1][x]
+                        rgb[start + 3 * x + 2] = rows[2][x]
                     }
-                    let i = y * width + x
-                    if output == .luminance {
-                        luma[i] = UInt8(clamping: Int((0.299 * r + 0.587 * g + 0.114 * b).rounded()))
-                    } else {
-                        rgb[i * 3] = UInt8(clamping: Int(r.rounded()))
-                        rgb[i * 3 + 1] = UInt8(clamping: Int(g.rounded()))
-                        rgb[i * 3 + 2] = UInt8(clamping: Int(b.rounded()))
+                } else {
+                    rows[0].withUnsafeBufferPointer { luma in
+                        rows[1].withUnsafeBufferPointer { cb in
+                            rows[2].withUnsafeBufferPointer { cr in
+                                rgb.withUnsafeMutableBufferPointer { output in
+                                    guard let lumaRow = luma.baseAddress, let cbRow = cb.baseAddress, let crRow = cr.baseAddress, let out = output.baseAddress else { return }
+                                    JPEGColor.convertYCbCr(y: lumaRow, cb: cbRow, cr: crRow, count: width, output: out + start)
+                                }
+                            }
+                        }
                     }
                 }
             }
-            if output == .luminance {
-                return try PixelBuffer(width: width, height: height, channels: 1, pixels: luma)
+            guard output == .luminance else {
+                return try PixelBuffer(width: width, height: height, channels: 3, pixels: rgb)
             }
-            return try PixelBuffer(width: width, height: height, channels: 3, pixels: rgb)
+            // Luminance of RGB-coded components (YCbCr ones returned Y above).
+            let color = try PixelBuffer(width: width, height: height, channels: 3, pixels: rgb)
+            var luma = [UInt8](repeating: 0, count: width * height)
+            for y in 0..<height {
+                for x in 0..<width { luma[y * width + x] = color.luma(x: x, y: y) }
+            }
+            return try PixelBuffer(width: width, height: height, channels: 1, pixels: luma)
         }
     }
 
