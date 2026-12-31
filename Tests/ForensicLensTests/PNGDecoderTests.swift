@@ -262,6 +262,39 @@ final class PNGDecoderTests: XCTestCase {
         }
     }
 
+    func testDataTooShortToFillTheImageIsRefusedBeforeInflating() throws {
+        // 8000x8000 gray needs 64 MB of image data; no 100-odd bytes of
+        // deflate data can expand that far, so nothing that size is allocated.
+        let header = TestPNGEncoder.header(width: 8000, height: 8000, colorType: 0)
+        let tiny = TestPNGEncoder.file(header: header, raw: [0, 1, 2, 3])
+        XCTAssertThrowsError(try PNGDecoder.decode(tiny)) { error in
+            XCTAssertEqual(error as? PNGDecodingError, .truncated)
+        }
+
+        // The limit is deflate's own (1032 output bytes per input byte), so
+        // well-compressed data isn't caught by it: rows of zeros coded as
+        // 258-byte matches, over a hundredfold smaller, still decode.
+        let rows = 64, rowBytes = 1 + 258 * 15
+        var writer = DeflateBitWriter()
+        writer.write(1, bits: 1)
+        writer.write(1, bits: 2)
+        for _ in 0..<rows {
+            writer.fixedLiteral(0) // filter type None
+            writer.fixedLiteral(0)
+            for _ in 0..<15 {
+                writer.fixedLiteral(285) // length 258
+                writer.writeCode(0, length: 5) // distance 1
+            }
+        }
+        writer.fixedLiteral(256)
+        let raw = [UInt8](repeating: 0, count: rows * (rowBytes + 1))
+        let stream = [0x78, 0x01] + writer.bytes + TestPNGEncoder.bigEndian32(Int(PNGChecksum.adler32(raw)))
+        XCTAssertGreaterThan(raw.count / stream.count, 100)
+        var png = PNGDecoder.signature + TestPNGEncoder.header(width: rowBytes, height: rows, colorType: 0)
+        png += TestPNGEncoder.chunk("IDAT", stream) + TestPNGEncoder.chunk("IEND", [])
+        XCTAssertEqual(try PNGDecoder.decode(png).pixels, [UInt8](repeating: 0, count: rows * rowBytes))
+    }
+
     func testTruncationAnywhereIsAnError() {
         let png = TestPNGEncoder.file(header: TestPNGEncoder.header(width: 2, height: 1), raw: rgbRows)
         for length in 0..<png.count {

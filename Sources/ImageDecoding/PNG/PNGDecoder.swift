@@ -16,13 +16,16 @@
 /// only where regions are drawn for a viewer.
 ///
 /// Sizes are checked against `DecodingLimits` before anything is
-/// allocated, and the compressed data must inflate to exactly the size the
-/// header implies, so a decompression bomb fails instead of exhausting
-/// memory. Truncated or corrupt input throws; it never yields a partial
+/// allocated, as is whether the compressed data is long enough to fill the
+/// image at all; it must then inflate to exactly the size the header
+/// implies, so a decompression bomb fails instead of exhausting memory. Truncated or corrupt input throws; it never yields a partial
 /// image.
 public enum PNGDecoder {
     /// The eight bytes every PNG starts with.
     public static let signature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+
+    /// The most bytes one byte of deflate data can expand to.
+    static let maximumDeflateRatio = 1032
 
     /// What the IHDR chunk declares.
     public struct Header: Equatable, Sendable {
@@ -70,6 +73,12 @@ public enum PNGDecoder {
         let expectedSize = passes.filter { $0.width > 0 && $0.height > 0 }.reduce(0) { $0 + $1.height * (1 + header.rowBytes($1.width)) }
         guard expectedSize <= DecodingLimits.maximumPNGImageDataBytes else {
             throw PNGDecodingError.unsupported("more than \(DecodingLimits.maximumPNGImageDataBytes) bytes of image data")
+        }
+        // Deflate expands data at most 1032-fold (a 258-byte match coded in
+        // two bits), so data shorter than that allows can't fill the image.
+        // Checking now keeps a few bytes from claiming a huge allocation.
+        guard expectedSize / Self.maximumDeflateRatio <= image.compressedData.count else {
+            throw PNGDecodingError.truncated
         }
         var raw = try ZlibStream.decompress(image.compressedData, expectedSize: expectedSize)
 
