@@ -198,12 +198,12 @@ final class JPEGDecoderTests: XCTestCase {
 
     func testUnsupportedVariantsAreNamed() {
         let cases: [([UInt8], String)] = [
-            (frameHeader(marker: 0xC3), "lossless JPEG"),
-            (frameHeader(marker: 0xCB), "lossless JPEG"),
-            (frameHeader(marker: 0xC5), "hierarchical JPEG"),
-            (frameHeader(marker: 0xCE), "hierarchical JPEG"),
-            (frameHeader(marker: 0xC9), "arithmetic-coded JPEG"),
-            (frameHeader(marker: 0xCA), "arithmetic-coded JPEG"),
+            (frameHeader(marker: 0xC3), "lossless coding"),
+            (frameHeader(marker: 0xCB), "lossless coding"),
+            (frameHeader(marker: 0xC5), "hierarchical coding"),
+            (frameHeader(marker: 0xCE), "hierarchical coding"),
+            (frameHeader(marker: 0xC9), "arithmetic coding"),
+            (frameHeader(marker: 0xCA), "arithmetic coding"),
             (frameHeader(marker: 0xC1, precision: 12), "12-bit samples"),
             (frameHeader(marker: 0xC0, components: 4), "CMYK or YCCK color (four components)"),
             (frameHeader(marker: 0xC0, components: 2), "2 color components"),
@@ -223,7 +223,7 @@ final class JPEGDecoderTests: XCTestCase {
         // 65535 x 65535: over four billion pixels, from a 20-byte header.
         let jpeg: [UInt8] = [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9]
         XCTAssertThrowsError(try JPEGDecoder.decode(jpeg)) { error in
-            XCTAssertEqual(error as? JPEGDecodingError, .unsupported("image larger than \(DecodingLimits.maximumPixelCount) pixels"))
+            XCTAssertEqual(error as? JPEGDecodingError, .unsupported("more than \(DecodingLimits.maximumPixelCount) pixels"))
         }
     }
 

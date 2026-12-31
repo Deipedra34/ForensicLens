@@ -28,7 +28,7 @@ final class ThumbnailConsistencyAnalyzerTests: XCTestCase {
 
     func testUneditedImageMatchesItsThumbnail() throws {
         let bytes = try cameraFile()
-        XCTAssertNil(try ImageData.load(bytes).pixels, "JPEG pixels still aren't decoded by ImageData.load")
+        XCTAssertNotNil(try ImageData.load(bytes).pixels, "ImageData.load decodes JPEG pixels")
         let finding = try analyze(bytes)
         XCTAssertEqual(finding.analyzerID, "thumbnail")
         XCTAssertEqual(finding.score, 0)

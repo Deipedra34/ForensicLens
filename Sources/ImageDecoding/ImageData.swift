@@ -14,27 +14,36 @@ public struct ImageData: Sendable {
     public let rawBytes: [UInt8]
 
     /// The decoded pixel grid, if decoding succeeded. This is `nil` when the
-    /// container format was recognized but pixel decoding isn't supported
-    /// (baseline JPEG; see `cstbi_decode_jpeg_baseline`), which lets
-    /// metadata-only analysis still proceed against `rawBytes`.
+    /// container format was recognized but its pixels couldn't be decoded
+    /// -- a JPEG variant the decoder doesn't handle, or a damaged JPEG --
+    /// which lets metadata-only analysis still proceed against `rawBytes`.
+    /// `pixelDecodingFailure` then says why.
     public let pixels: PixelBuffer?
 
     /// The container format detected from `rawBytes`'s magic number, if any.
     public let format: ImageFormat?
 
-    public init(rawBytes: [UInt8], pixels: PixelBuffer?, format: ImageFormat?) {
+    /// Why `pixels` is `nil`, when decoding was attempted and failed (for
+    /// example "Unsupported image format variant: JPEG with CMYK or YCCK
+    /// color (four components)"). `nil` whenever pixels were decoded.
+    public let pixelDecodingFailure: String?
+
+    public init(rawBytes: [UInt8], pixels: PixelBuffer?, format: ImageFormat?, pixelDecodingFailure: String? = nil) {
         self.rawBytes = rawBytes
         self.pixels = pixels
         self.format = format
+        self.pixelDecodingFailure = pixels == nil ? pixelDecodingFailure : nil
     }
 
-    /// Loads and decodes `rawBytes`, tolerating pixel-decode failures.
+    /// Loads and decodes `rawBytes`, tolerating JPEG pixel-decode failures.
     ///
     /// Format detection and EXIF extraction don't require a successful pixel
-    /// decode, so this only throws when the format itself is unrecognized.
-    /// A `notImplemented` pixel-decode failure (baseline JPEG) is swallowed
-    /// and surfaces as `pixels == nil` instead of a thrown error, since the
-    /// caller may still want a metadata-only report.
+    /// decode. A JPEG whose pixels can't be decoded (CMYK, 12-bit, lossless,
+    /// arithmetic-coded, or damaged) still carries metadata worth checking,
+    /// so that failure surfaces as `pixels == nil`, with the reason in
+    /// `pixelDecodingFailure`, rather than as a thrown error -- the same
+    /// metadata-only analysis every JPEG got before pixels were decoded.
+    /// Other formats throw when their pixels can't be decoded.
     public static func load(_ rawBytes: [UInt8]) throws -> ImageData {
         guard let format = ImageFormat.detect(from: rawBytes) else {
             throw ImageDecodingError.badMagicNumber
@@ -42,8 +51,10 @@ public struct ImageData: Sendable {
         do {
             let pixels = try ImageDecoder.decode(rawBytes, as: format)
             return ImageData(rawBytes: rawBytes, pixels: pixels, format: format)
-        } catch ImageDecodingError.notImplemented(_) {
-            return ImageData(rawBytes: rawBytes, pixels: nil, format: format)
+        } catch ImageDecodingError.notImplemented(let detail) {
+            return ImageData(rawBytes: rawBytes, pixels: nil, format: format, pixelDecodingFailure: detail)
+        } catch let error as ImageDecodingError where format == .jpeg {
+            return ImageData(rawBytes: rawBytes, pixels: nil, format: format, pixelDecodingFailure: error.description)
         }
     }
 }

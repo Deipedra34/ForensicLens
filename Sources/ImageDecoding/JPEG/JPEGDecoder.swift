@@ -221,11 +221,11 @@ public enum JPEGDecoder {
         case 0xC2:
             return try parseFrame(segment, progressive: true)
         case 0xC3, 0xCB:
-            throw JPEGDecodingError.unsupported("lossless JPEG")
+            throw JPEGDecodingError.unsupported("lossless coding")
         case 0xC5, 0xC6, 0xC7, 0xCD, 0xCE, 0xCF:
-            throw JPEGDecodingError.unsupported("hierarchical JPEG")
+            throw JPEGDecodingError.unsupported("hierarchical coding")
         case 0xC9, 0xCA:
-            throw JPEGDecodingError.unsupported("arithmetic-coded JPEG")
+            throw JPEGDecodingError.unsupported("arithmetic coding")
         default:
             return nil
         }
@@ -297,7 +297,7 @@ public enum JPEGDecoder {
         let count = Int(segment[5])
         guard height > 0 else { throw JPEGDecodingError.unsupported("image height defined after the first scan (DNL marker)") }
         guard width > 0 else { throw JPEGDecodingError.corrupt("zero image width") }
-        guard width * height <= maximumPixelCount else { throw JPEGDecodingError.unsupported("image larger than \(maximumPixelCount) pixels") }
+        guard width * height <= maximumPixelCount else { throw JPEGDecodingError.unsupported("more than \(maximumPixelCount) pixels") }
         guard count != 4 else { throw JPEGDecodingError.unsupported("CMYK or YCCK color (four components)") }
         guard count == 1 || count == 3 else { throw JPEGDecodingError.unsupported("\(count) color components") }
         guard segment.count >= 6 + 3 * count else { throw JPEGDecodingError.corrupt("short frame header") }

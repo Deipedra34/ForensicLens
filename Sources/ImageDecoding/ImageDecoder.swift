@@ -36,7 +36,7 @@ public enum ImageDecoder {
         case .ppm, .pgm:
             return NetpbmDecoder()
         case .jpeg:
-            return JPEGStubDecoder()
+            return JPEGPixelDecoder()
         case .heif:
             return HEIFDecoder()
         case .webp:
