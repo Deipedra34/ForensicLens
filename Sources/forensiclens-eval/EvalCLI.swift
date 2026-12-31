@@ -172,7 +172,7 @@ enum EvalCLI {
 
         // A `referenceFolder` under `prnu` in the config adds PRNU camera
         // verification to every image; built once for the whole run.
-        let prnuReference = try PRNUReferenceFingerprint.loadIfConfigured(config.prnu)
+        let prnuReference = try PRNUReferenceFingerprint.loadIfConfigured(config.prnu, loadOptions: config.imageLoadOptions)
         let analyzer = BatchFileAnalyzer(engine: ForensicLensEngine(config: config, prnuReference: prnuReference))
         let run = await Evaluator.run(
             dataset: dataset,

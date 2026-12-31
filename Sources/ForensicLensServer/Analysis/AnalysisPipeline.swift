@@ -34,7 +34,7 @@ struct AnalysisPipeline: Sendable {
     /// from `pluginsDirectory`, with the config's other `plugins:` settings.
     static func load(configPath: String, pluginsDirectory: String? = nil, environment: [String: String] = ProcessInfo.processInfo.environment) throws -> AnalysisPipeline {
         let config = try ConfigLoader.load(contentsOfFile: configPath)
-        let reference = try PRNUReferenceFingerprint.loadIfConfigured(config.prnu)
+        let reference = try PRNUReferenceFingerprint.loadIfConfigured(config.prnu, loadOptions: config.imageLoadOptions)
         var plugins = PluginSet.empty
         if let pluginsDirectory {
             var settings = try PluginsConfig.from(config)
@@ -48,7 +48,7 @@ struct AnalysisPipeline: Sendable {
     /// Analyzes an image file and returns its report as JSON.
     func analyzeImage(at url: URL) throws -> Data {
         let bytes = try Data(contentsOf: url)
-        let image = try ImageData.load([UInt8](bytes))
+        let image = try ImageData.load([UInt8](bytes), options: config.imageLoadOptions)
         let report = ForensicLensEngine(config: config, prnuReference: prnuReference, additionalAnalyzers: plugins.imageAnalyzers(),
                                         catalog: plugins.catalog()).run(on: image)
         return try Self.encode(report)

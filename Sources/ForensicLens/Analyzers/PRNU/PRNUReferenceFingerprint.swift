@@ -164,7 +164,9 @@ public struct PRNUReferenceFingerprint: Sendable, Equatable {
     /// result look more trustworthy than it is. Images are decoded and
     /// folded in one at a time, so memory stays bounded by one decoded
     /// image plus the fingerprint, however many references there are.
-    public static func load(fromFolder path: String, maximumWorkingDimension: Int) throws -> PRNUReferenceFingerprint {
+    /// `loadOptions` decides how they're decoded, as for analyzed images.
+    public static func load(fromFolder path: String, maximumWorkingDimension: Int,
+                            loadOptions: ImageData.LoadOptions = .default) throws -> PRNUReferenceFingerprint {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
             throw PRNUReferenceError.folderNotFound(path)
@@ -191,14 +193,15 @@ public struct PRNUReferenceFingerprint: Sendable, Equatable {
 
             let image: ImageData
             do {
-                image = try ImageData.load(bytes)
+                image = try ImageData.load(bytes, options: loadOptions)
             } catch {
                 throw PRNUReferenceError.undecodableImage(image: name, reason: "\(error)")
             }
             guard let pixels = image.pixels else {
                 throw PRNUReferenceError.undecodableImage(
                     image: name,
-                    reason: "its pixel data can't be decoded by this build (JPEG pixel decoding isn't supported yet). Convert reference images to BMP or PPM first."
+                    reason: "its pixels couldn't be decoded. \(image.pixelDecodingFailure ?? "")"
+                        .trimmingCharacters(in: .whitespaces)
                 )
             }
             try accumulator.add(pixels, label: name)
@@ -208,9 +211,10 @@ public struct PRNUReferenceFingerprint: Sendable, Equatable {
 
     /// Loads the fingerprint `settings.referenceFolder` names, or returns
     /// `nil` when PRNU analysis is disabled or no folder is configured.
-    public static func loadIfConfigured(_ settings: ForensicLensConfig.PRNUConfig) throws -> PRNUReferenceFingerprint? {
+    public static func loadIfConfigured(_ settings: ForensicLensConfig.PRNUConfig,
+                                        loadOptions: ImageData.LoadOptions = .default) throws -> PRNUReferenceFingerprint? {
         guard settings.enabled, let folder = settings.referenceFolder else { return nil }
-        return try load(fromFolder: folder, maximumWorkingDimension: settings.maximumWorkingDimension)
+        return try load(fromFolder: folder, maximumWorkingDimension: settings.maximumWorkingDimension, loadOptions: loadOptions)
     }
 
     /// The central region of a `width` x `height` image, at most

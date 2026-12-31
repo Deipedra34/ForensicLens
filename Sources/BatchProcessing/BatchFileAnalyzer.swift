@@ -65,7 +65,7 @@ public struct BatchFileAnalyzer: Sendable {
             return BatchAnalysisResult(filePath: filePath, outcome: .skipped(reason: "could not read file"))
         }
         do {
-            let image = try ImageData.load([UInt8](data))
+            let image = try ImageData.load([UInt8](data), options: engine.config.imageLoadOptions)
             let report = engine.run(on: image, only: only, tiling: tiling)
             var result = BatchAnalysisResult(filePath: filePath, outcome: .analyzed(report))
             if let htmlReports, htmlReports.shouldGenerate(for: report) {

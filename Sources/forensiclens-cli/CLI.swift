@@ -141,7 +141,7 @@ enum CLI {
             }
 
             let rawBytes = try readFile(imagePath)
-            let image = try ImageData.load(rawBytes)
+            let image = try ImageData.load(rawBytes, options: config.imageLoadOptions)
             let prnuReference = try loadPRNUReference(for: config, running: only)
             let engine = ForensicLensEngine(config: config, prnuReference: prnuReference,
                                             additionalAnalyzers: plugins.imageAnalyzers(), catalog: plugins.imageCatalog)
@@ -557,7 +557,7 @@ enum CLI {
     /// reference image, so it's done once per run, never per analyzed image.
     static func loadPRNUReference(for config: ForensicLensConfig, running only: Set<String>?) throws -> PRNUReferenceFingerprint? {
         if let only, !only.contains("prnu") { return nil }
-        guard let fingerprint = try PRNUReferenceFingerprint.loadIfConfigured(config.prnu) else { return nil }
+        guard let fingerprint = try PRNUReferenceFingerprint.loadIfConfigured(config.prnu, loadOptions: config.imageLoadOptions) else { return nil }
         let lowConfidence = fingerprint.imageCount < PRNUReferenceFingerprint.recommendedImageCount
             ? " (fewer than \(PRNUReferenceFingerprint.recommendedImageCount): low confidence)"
             : ""
