@@ -25,9 +25,13 @@ struct BatchReportEntry: Sendable {
     let verdict: String?
     let topContributors: [String]
     let skipReason: String?
+    /// Why only metadata checks scored this file, when its pixels couldn't
+    /// be decoded (see `BatchAnalysisResult.metadataOnlyReason`).
+    let metadataOnlyReason: String?
 
     init(result: BatchAnalysisResult) {
         filePath = result.filePath
+        metadataOnlyReason = result.metadataOnlyReason
         switch result.outcome {
         case .analyzed(let report):
             score = report.overallScore
@@ -77,4 +81,6 @@ struct BatchReport: Sendable {
 
     var analyzedCount: Int { entries.filter { $0.skipReason == nil }.count }
     var skippedCount: Int { entries.filter { $0.skipReason != nil }.count }
+    /// Analyzed files that only metadata checks could score.
+    var metadataOnlyCount: Int { entries.filter { $0.skipReason == nil && $0.metadataOnlyReason != nil }.count }
 }

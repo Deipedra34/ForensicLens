@@ -165,6 +165,32 @@ final class BatchCommandTests: XCTestCase {
         XCTAssertEqual(highEntry["topContributors"] as? [String], ["clone (90)"])
     }
 
+    func testReportsCountAndMarkFilesScoredFromMetadataOnly() throws {
+        let report = ForensicReport(overallScore: 5, verdict: "likely authentic",
+                                    findings: [AnalyzerFinding(analyzerID: "metadata", score: 5, summary: "s", indicators: [])])
+        let results = makeMixedResults() + [
+            BatchAnalysisResult(filePath: "print.jpg", outcome: .analyzed(report),
+                                metadataOnlyReason: "Unsupported image format variant: JPEG with CMYK or YCCK color")
+        ]
+        let batchReport = BatchReport(directory: "/tmp/photos", results: results)
+        XCTAssertEqual(batchReport.metadataOnlyCount, 1)
+
+        let text = try BatchReportFormatter.render(batchReport, as: .text)
+        XCTAssertTrue(text.contains("5 file(s) found -- 4 analyzed (1 from metadata only), 1 skipped"), text)
+        XCTAssertTrue(text.contains("metadata only, pixels not decoded"), text)
+
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(BatchReportFormatter.render(batchReport, as: .json).utf8)) as? [String: Any])
+        XCTAssertEqual(json["metadataOnlyCount"] as? Int, 1)
+        let entries = try XCTUnwrap(json["entries"] as? [[String: Any]])
+        let printEntry = try XCTUnwrap(entries.first { $0["filePath"] as? String == "print.jpg" })
+        XCTAssertEqual(printEntry["status"] as? String, "analyzed")
+        XCTAssertTrue((printEntry["metadataOnlyReason"] as? String)?.contains("CMYK") == true)
+
+        // Without such files the summary line reads exactly as before.
+        let plain = try BatchReportFormatter.render(BatchReport(directory: "/tmp/photos", results: makeMixedResults()), as: .text)
+        XCTAssertTrue(plain.contains("4 file(s) found -- 3 analyzed, 1 skipped"), plain)
+    }
+
     // MARK: - Report formatting: CSV
 
     func testCSVFormatIsSortedByScoreDescendingWithSkippedFilesLast() throws {

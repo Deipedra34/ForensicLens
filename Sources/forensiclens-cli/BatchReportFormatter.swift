@@ -29,7 +29,8 @@ enum BatchReportFormatter {
         var lines: [String] = []
         lines.append("ForensicLens Batch Report -- \(report.directory)")
         lines.append(String(repeating: "=", count: 26 + report.directory.count))
-        lines.append("\(report.entries.count) file(s) found -- \(report.analyzedCount) analyzed, \(report.skippedCount) skipped")
+        let metadataOnly = report.metadataOnlyCount > 0 ? " (\(report.metadataOnlyCount) from metadata only)" : ""
+        lines.append("\(report.entries.count) file(s) found -- \(report.analyzedCount) analyzed\(metadataOnly), \(report.skippedCount) skipped")
         lines.append("")
 
         guard !report.entries.isEmpty else {
@@ -44,9 +45,10 @@ enum BatchReportFormatter {
             let detail: String
             if let score = entry.score {
                 scoreText = "\(Int(score.rounded()))/100"
-                detail = entry.topContributors.isEmpty
+                let contributors = entry.topContributors.isEmpty
                     ? (entry.verdict ?? "no anomalies found")
                     : entry.topContributors.joined(separator: ", ")
+                detail = entry.metadataOnlyReason == nil ? contributors : contributors + " -- metadata only, pixels not decoded"
             } else {
                 scoreText = "SKIPPED"
                 detail = entry.skipReason ?? "unknown reason"
@@ -66,6 +68,7 @@ enum BatchReportFormatter {
         let verdict: String?
         let topContributors: [String]
         let skipReason: String?
+        let metadataOnlyReason: String?
     }
 
     private struct JSONReport: Codable {
@@ -73,6 +76,7 @@ enum BatchReportFormatter {
         let totalFiles: Int
         let analyzedCount: Int
         let skippedCount: Int
+        let metadataOnlyCount: Int
         let entries: [JSONEntry]
     }
 
@@ -84,7 +88,8 @@ enum BatchReportFormatter {
                 score: entry.score,
                 verdict: entry.verdict,
                 topContributors: entry.topContributors,
-                skipReason: entry.skipReason
+                skipReason: entry.skipReason,
+                metadataOnlyReason: entry.metadataOnlyReason
             )
         }
         let payload = JSONReport(
@@ -92,6 +97,7 @@ enum BatchReportFormatter {
             totalFiles: report.entries.count,
             analyzedCount: report.analyzedCount,
             skippedCount: report.skippedCount,
+            metadataOnlyCount: report.metadataOnlyCount,
             entries: entries
         )
 
