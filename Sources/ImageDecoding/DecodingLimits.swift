@@ -14,4 +14,10 @@ public enum DecodingLimits {
     /// encoders write ten or so; each scan costs a pass over the whole
     /// image, so an unbounded count would let a small file take forever.
     public static let maximumJPEGScans = 100
+
+    /// PNGs whose image data inflates to more than this many bytes are
+    /// refused (512 MiB: a 134-megapixel 8-bit RGBA image, or a 16-bit RGB
+    /// one of 44 megapixels). The size follows from the header, so this is
+    /// checked before inflating anything.
+    public static let maximumPNGImageDataBytes = 1 << 29
 }

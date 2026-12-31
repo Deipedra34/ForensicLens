@@ -1,7 +1,8 @@
 import XCTest
 @testable import ImageDecoding
 
-/// The PNG decoder's structural checks: signature, chunks, CRCs and IHDR.
+/// The PNG decoder: signature, chunks, CRCs and IHDR, then the pixels of
+/// every color type and bit depth.
 final class PNGDecoderTests: XCTestCase {
     /// A 2x1 RGB image, unfiltered.
     private let rgbRows: [UInt8] = [0, 10, 20, 30, 40, 50, 60]
@@ -117,6 +118,100 @@ final class PNGDecoderTests: XCTestCase {
         assertError(late, .corrupt("a misplaced PLTE chunk"))
         // RGB images may carry a suggested palette; it's ignored.
         XCTAssertNoThrow(try PNGDecoder.readChunks(TestPNGEncoder.file(header: TestPNGEncoder.header(width: 2, height: 1), palette: palette, raw: rgbRows)))
+    }
+
+    // MARK: - Pixels
+
+    /// Packs samples (each below 2^depth) into a row's bytes: low depths
+    /// most significant bits first, 16-bit samples big-endian.
+    private func pack(_ samples: [Int], depth: Int) -> [UInt8] {
+        if depth == 16 { return samples.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xFF)] } }
+        if depth == 8 { return samples.map { UInt8($0) } }
+        var bytes = [UInt8](repeating: 0, count: (samples.count * depth + 7) / 8)
+        for (index, sample) in samples.enumerated() {
+            let bit = index * depth
+            bytes[bit / 8] |= UInt8(sample << (8 - depth - bit % 8))
+        }
+        return bytes
+    }
+
+    /// Decodes an unfiltered image whose rows hold `rows`' samples.
+    private func decode(width: Int, depth: Int, colorType: Int, rows: [[Int]], palette: [UInt8]? = nil) throws -> PixelBuffer {
+        let raw: [UInt8] = rows.flatMap { [0] + pack($0, depth: depth) }
+        let header = TestPNGEncoder.header(width: width, height: rows.count, bitDepth: depth, colorType: colorType)
+        return try PNGDecoder.decode(TestPNGEncoder.file(header: header, palette: palette, raw: raw))
+    }
+
+    func testGrayscaleAtEveryDepth() throws {
+        for (depth, scale) in [(1, 255), (2, 85), (4, 17), (8, 1)] {
+            // 11 pixels: the last byte of a low-depth row is partly padding.
+            let samples = (0..<11).map { $0 % (1 << depth) }
+            let image = try decode(width: 11, depth: depth, colorType: 0, rows: [samples, samples.reversed()])
+            XCTAssertEqual(image.channels, 1)
+            XCTAssertEqual(image.pixels, (samples + samples.reversed()).map { UInt8($0 * scale) }, "depth \(depth)")
+        }
+        let image = try decode(width: 5, depth: 16, colorType: 0, rows: [[0x0000, 0x00FF, 0x1234, 0xFF01, 0xFFFF]])
+        XCTAssertEqual(image.pixels, [0x00, 0x00, 0x12, 0xFF, 0xFF], "16-bit samples keep their high byte")
+    }
+
+    func testColorAndAlphaTypes() throws {
+        let rgb = try decode(width: 2, depth: 8, colorType: 2, rows: [[1, 2, 3, 4, 5, 6]])
+        XCTAssertEqual(rgb.channels, 3)
+        XCTAssertEqual(rgb.pixels, [1, 2, 3, 4, 5, 6])
+        let rgb16 = try decode(width: 2, depth: 16, colorType: 2, rows: [[0x0102, 0x0304, 0x0506, 0xFFFF, 0x8000, 0x7FFF]])
+        XCTAssertEqual(rgb16.pixels, [1, 3, 5, 255, 128, 127])
+
+        // Alpha is dropped, leaving the stored color.
+        let rgba = try decode(width: 2, depth: 8, colorType: 6, rows: [[1, 2, 3, 0, 4, 5, 6, 255]])
+        XCTAssertEqual(rgba.channels, 3)
+        XCTAssertEqual(rgba.pixels, [1, 2, 3, 4, 5, 6])
+        let rgba16 = try decode(width: 1, depth: 16, colorType: 6, rows: [[0x1122, 0x3344, 0x5566, 0x7788]])
+        XCTAssertEqual(rgba16.pixels, [0x11, 0x33, 0x55])
+        let grayAlpha = try decode(width: 3, depth: 8, colorType: 4, rows: [[10, 0, 20, 128, 30, 255]])
+        XCTAssertEqual(grayAlpha.channels, 1)
+        XCTAssertEqual(grayAlpha.pixels, [10, 20, 30])
+        let grayAlpha16 = try decode(width: 2, depth: 16, colorType: 4, rows: [[0xAB00, 0xFFFF, 0x0101, 0]])
+        XCTAssertEqual(grayAlpha16.pixels, [0xAB, 0x01])
+    }
+
+    func testPaletteAtEveryDepth() throws {
+        let palette: [UInt8] = [255, 0, 0, 0, 255, 0, 0, 0, 255]
+        for depth in [1, 2, 4, 8] {
+            // Index 1 at depth 1; 0...2 and one past the palette above that.
+            let indices = depth == 1 ? [0, 1, 1, 0, 1] : [0, 1, 2, 3, 2]
+            let image = try decode(width: 5, depth: depth, colorType: 3, rows: [indices], palette: palette)
+            XCTAssertEqual(image.channels, 3)
+            let expected: [UInt8] = indices.flatMap { $0 < 3 ? Array(palette[($0 * 3)..<($0 * 3 + 3)]) : [0, 0, 0] }
+            XCTAssertEqual(image.pixels, expected, "depth \(depth): entries past the palette read as black")
+        }
+    }
+
+    func testFilteredRowsAreReversed() throws {
+        // Two RGB rows: Sub ((10,20,30) then +5 each), then Up (+1 each).
+        let raw: [UInt8] = [1, 10, 20, 30, 5, 5, 5, 2, 1, 1, 1, 1, 1, 1]
+        let png = TestPNGEncoder.file(header: TestPNGEncoder.header(width: 2, height: 2), raw: raw)
+        XCTAssertEqual(try PNGDecoder.decode(png).pixels, [10, 20, 30, 15, 25, 35, 11, 21, 31, 16, 26, 36])
+    }
+
+    func testImageDataMustMatchTheHeader() {
+        let header = TestPNGEncoder.header(width: 2, height: 1)
+        XCTAssertThrowsError(try PNGDecoder.decode(TestPNGEncoder.file(header: header, raw: Array(rgbRows.dropLast())))) { error in
+            XCTAssertEqual(error as? PNGDecodingError, .corrupt("the image data is shorter than the image"))
+        }
+        XCTAssertThrowsError(try PNGDecoder.decode(TestPNGEncoder.file(header: header, raw: rgbRows + [0]))) { error in
+            XCTAssertEqual(error as? PNGDecodingError, .corrupt(Inflater.tooMuchData))
+        }
+        XCTAssertThrowsError(try PNGDecoder.decode(TestPNGEncoder.file(header: header, raw: [9, 1, 2, 3, 4, 5, 6]))) { error in
+            XCTAssertEqual(error as? PNGDecodingError, .corrupt("filter type 9"))
+        }
+    }
+
+    func testOversizedImageDataIsRefusedBeforeInflating() {
+        // Under the pixel limit, but 16-bit RGBA: about 1 GiB of image data.
+        let header = TestPNGEncoder.header(width: 65535, height: 2048, bitDepth: 16, colorType: 6)
+        XCTAssertThrowsError(try PNGDecoder.decode(TestPNGEncoder.file(header: header, raw: [0]))) { error in
+            XCTAssertEqual(error as? PNGDecodingError, .unsupported("more than \(DecodingLimits.maximumPNGImageDataBytes) bytes of image data"))
+        }
     }
 
     func testTruncationAnywhereIsAnError() {
