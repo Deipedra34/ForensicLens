@@ -325,6 +325,18 @@ final class HTMLReportTests: XCTestCase {
         XCTAssertEqual(occurrences(of: "class=\"report-row\"", in: html), 3)
     }
 
+    func testIndexMarksImagesScoredOnMetadataOnly() {
+        let entries = [
+            HTMLReportIndexEntry(reportHref: "print.html", sourcePath: "print.jpg", score: 60, verdict: "suspicious", metadataOnly: true),
+            HTMLReportIndexEntry(reportHref: "photo.html", sourcePath: "photo.jpg", score: 50, verdict: "suspicious"),
+        ]
+        let html = HTMLReportIndex.render(entries: entries, directory: "photos", threshold: 0)
+        XCTAssertEqual(occurrences(of: "(metadata only)</span>", in: html), 1)
+        let marker = try? XCTUnwrap(html.range(of: "(metadata only)"))
+        let photo = try? XCTUnwrap(html.range(of: "href=\"photo.html\""))
+        if let marker, let photo { XCTAssertLessThan(marker.lowerBound, photo.lowerBound, "the note is on print.jpg's row") }
+    }
+
     func testReportFileNamesAreFlatAndUnique() {
         let names = BatchHTMLReportOptions.reportFileNames(
             for: ["/photos/a/b.jpg", "/photos/a_b.jpg", "/photos/A_B.jpg", "/photos/index"],

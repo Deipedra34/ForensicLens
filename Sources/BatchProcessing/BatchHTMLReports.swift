@@ -67,7 +67,8 @@ public struct BatchHTMLReportOptions: Sendable {
             guard case .analyzed(let report) = result.outcome,
                   case .written(let fileName)? = result.htmlReport
             else { return nil }
-            return HTMLReportIndexEntry(reportHref: fileName, sourcePath: result.filePath, score: report.overallScore, verdict: report.verdict)
+            return HTMLReportIndexEntry(reportHref: fileName, sourcePath: result.filePath, score: report.overallScore, verdict: report.verdict,
+                                        metadataOnly: result.metadataOnlyReason != nil)
         }
         let html = HTMLReportIndex.render(entries: entries, directory: scannedDirectory, threshold: threshold)
         let indexPath = (directory as NSString).appendingPathComponent(Self.indexFileName)
