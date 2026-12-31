@@ -148,6 +148,10 @@ enum CLI {
                                             additionalAnalyzers: plugins.imageAnalyzers(), catalog: plugins.imageCatalog)
 
             let report = engine.run(on: image, only: only, tiling: tilingOverride)
+            if let warning = metadataOnlyWarning(for: image) {
+                // stderr, so `--json` output on stdout stays pipeable.
+                eprint(warning)
+            }
             try output.emit(jsonOutput ? try jsonString(for: report) : report.textReport)
 
             if let htmlReportPath {
@@ -163,6 +167,16 @@ enum CLI {
             eprint("Error: \(error)")
             return 1
         }
+    }
+
+    /// The warning printed when an image was loaded without its pixels (a
+    /// CMYK or 12-bit JPEG, or any JPEG with `decoding.jpegPixels: false`):
+    /// its score then rests on metadata checks alone, which a bare number
+    /// doesn't show. `nil` when the pixels were decoded.
+    static func metadataOnlyWarning(for image: ImageData) -> String? {
+        guard image.pixels == nil else { return nil }
+        let reason = image.pixelDecodingFailure.map { ": \($0)" } ?? ""
+        return "Warning: only metadata checks could run on this image, because its pixels weren't decoded\(reason)"
     }
 
     // MARK: - Detectors
