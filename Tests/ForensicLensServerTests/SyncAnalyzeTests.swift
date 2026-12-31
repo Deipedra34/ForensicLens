@@ -25,6 +25,36 @@ import VaporTesting
         }
     }
 
+    /// The decoder reference fixtures, shared with the image tests.
+    private func decoderFixture(_ path: String) throws -> [UInt8] {
+        let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("DecoderFixtures")
+        return [UInt8](try Data(contentsOf: directory.appendingPathComponent(path)))
+    }
+
+    @Test func jpegAndPNGAreAnalyzedFromTheirPixels() async throws {
+        for (name, path) in [("photo.jpg", "jpeg/color-420-progressive.jpg"), ("screenshot.png", "png/rgba-16-interlaced.png")] {
+            let bytes = try decoderFixture(path)
+            try await withServer { client, _ in
+                let response = try await client.upload(MultipartUpload(filename: name, bytes: bytes), to: "analyze")
+                #expect(response.status == .ok, "\(name)")
+                let expected = try AnalysisPipeline.encode(ForensicLensEngine(config: .default).run(on: try ImageData.load(bytes)))
+                #expect(Data(buffer: response.body) == expected, "\(name)")
+                let report = try JSONDecoder().decode(ForensicReport.self, from: Data(buffer: response.body))
+                #expect(report.findings.allSatisfy { !$0.summary.hasPrefix("Could not run") }, "\(name)")
+            }
+        }
+    }
+
+    @Test func aJPEGWhosePixelsCantBeDecodedIsStillAnalyzed() async throws {
+        try await withServer { client, _ in
+            let response = try await client.upload(MultipartUpload(filename: "print.jpg", bytes: try decoderFixture("jpeg/unsupported/cmyk.jpg")), to: "analyze")
+            #expect(response.status == .ok)
+            let report = try JSONDecoder().decode(ForensicReport.self, from: Data(buffer: response.body))
+            let ela = report.findings.first { $0.analyzerID == "ela" }
+            #expect(ela?.summary.contains("JPEG with CMYK or YCCK color") == true, "\(ela?.summary ?? "no ELA finding")")
+        }
+    }
+
     @Test func theReportIsTheCLIsJSON() async throws {
         try await withServer { client, _ in
             let response = try await client.upload(MultipartUpload(filename: "photo.ppm", bytes: TestFiles.noiseImage(seed: 7)), to: "analyze")

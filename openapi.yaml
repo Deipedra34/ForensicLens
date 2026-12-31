@@ -11,6 +11,14 @@ info:
     `GET /jobs/{id}` and fetch `GET /jobs/{id}/report`); images may use that
     flow too.
 
+    Images may be JPEG, PNG, HEIF/HEIC, WebP, BMP or PPM/PGM (HEIF/HEIC and
+    WebP need libheif and libwebp on the server). JPEG and PNG pixels are
+    decoded in pure Swift. A JPEG whose pixels can't be decoded (CMYK,
+    12-bit, lossless or arithmetic-coded, or damaged) is still analyzed for
+    its metadata, and each pixel analyzer's finding says why it didn't run.
+    Set `decoding.jpegPixels: false` in the server's config file to analyze
+    only JPEG metadata, as before 3.7.
+
     Batches (`/batches`) group files for review: the dashboard at
     `/dashboard` is built on them. Every file still goes through the same
     job queue.
@@ -81,7 +89,7 @@ paths:
         "422":
           description: |
             `use_async_endpoint`: the upload is video or audio.
-            `analysis_failed`: the image's format was recognized but it couldn't be decoded or analyzed.
+            `analysis_failed`: the image's format was recognized but it couldn't be decoded or analyzed. (A JPEG that can't be decoded is analyzed for its metadata instead.)
           content:
             application/json:
               schema:
