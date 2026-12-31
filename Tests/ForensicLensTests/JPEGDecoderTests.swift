@@ -174,10 +174,10 @@ final class JPEGDecoderTests: XCTestCase {
         XCTAssertThrowsError(try JPEGDecoder.decode(jpeg))
     }
 
-    func testProgressiveACRefinementScansAreUnsupported() {
+    func testProgressiveScanWithoutTablesFailsCleanly() {
         // SOI, a progressive frame header (SOF2) for a 16x16 grayscale
         // image, then the header of a scan refining AC coefficients 1...63
-        // (successive approximation bits 1 -> 0).
+        // (successive approximation bits 1 -> 0), with no tables defined.
         let progressive: [UInt8] = [
             0xFF, 0xD8,
             0xFF, 0xC2, 0x00, 0x0B, 0x08, 0x00, 0x10, 0x00, 0x10, 0x01, 0x01, 0x11, 0x00,
@@ -185,7 +185,7 @@ final class JPEGDecoderTests: XCTestCase {
             0xFF, 0xD9,
         ]
         XCTAssertThrowsError(try JPEGDecoder.decode(progressive)) { error in
-            XCTAssertEqual(error as? JPEGDecodingError, .unsupported("progressive AC refinement scans"))
+            XCTAssertEqual(error as? JPEGDecodingError, .corrupt("missing quantization table"))
         }
     }
 

@@ -25,12 +25,13 @@ public enum JPEGDecodingError: Error, Equatable, CustomStringConvertible {
 /// A small, self-contained JPEG decoder, in pure Swift.
 ///
 /// It handles the JPEGs cameras and phones write for photos and their EXIF
-/// thumbnails: baseline and extended sequential DCT (SOF0/SOF1), 8-bit
-/// samples, Huffman coding, one (grayscale) or three (YCbCr, or RGB per an
-/// Adobe marker) components, any chroma subsampling, restart markers, and
-/// components spread over several scans. Progressive frames (SOF2) are read
-/// except for AC refinement scans; those, and lossless, hierarchical and
-/// arithmetic-coded JPEGs, 12-bit samples and CMYK, throw `.unsupported`.
+/// thumbnails: baseline and extended sequential DCT (SOF0/SOF1) and
+/// progressive DCT (SOF2) with spectral selection and successive
+/// approximation, 8-bit samples, Huffman coding, one (grayscale) or three
+/// (YCbCr, or RGB per an Adobe marker) components, any integral chroma
+/// subsampling, restart markers, and components spread over several scans.
+/// Lossless, hierarchical and arithmetic-coded JPEGs, 12-bit samples and
+/// CMYK throw `.unsupported`.
 /// Anything malformed or cut short throws, rather than returning a
 /// half-decoded image that would look like real content. The inverse DCT,
 /// chroma upsampling and color conversion follow libjpeg-turbo's defaults,
