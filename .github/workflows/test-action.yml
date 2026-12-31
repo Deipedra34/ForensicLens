@@ -69,11 +69,16 @@ jobs:
           html-report: "true"
           artifact-name: forensiclens-test-report-${{ matrix.os }}
 
+      # This checks how the default path finds the push's changed images,
+      # not what they score: a push can add deliberately manipulated test
+      # photos (Tests/DecoderFixtures/scenes), which now that JPEGs are
+      # fully analyzed rightly reach the threshold. So it only reports.
       - name: Scan changed files only (default path)
         id: changed
         uses: ./
         with:
           checkout: "false"
+          fail-threshold: ""
 
       - name: Check results
         shell: bash
@@ -95,5 +100,5 @@ jobs:
           [ "$TAMPERED_EXIT" = "2" ] || fail "tampered image should exit 2 (threshold met), got '$TAMPERED_EXIT'"
           [ -f "$REPORT_DIR/index.html" ] || fail "expected an HTML report index at $REPORT_DIR/index.html"
 
-          [ "$CHANGED_EXIT" = "0" ] || fail "changed-files scan should pass, got exit code '$CHANGED_EXIT'"
+          [ "$CHANGED_EXIT" = "0" ] || fail "changed-files scan should report without failing, got exit code '$CHANGED_EXIT'"
           echo "All action checks passed."
