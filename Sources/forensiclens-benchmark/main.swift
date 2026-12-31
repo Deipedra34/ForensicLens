@@ -20,6 +20,11 @@ import BenchmarkReporting
 /// benchmark has no external inputs to manage and produces the same
 /// workload every run.
 
+// `forensiclens-benchmark decode <file>` times decoding instead.
+if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "decode" {
+    exit(try DecodeBenchmark.run(Array(CommandLine.arguments.dropFirst(2))))
+}
+
 /// A small, deterministic pseudo-random generator so repeated benchmark
 /// runs measure the same workload instead of noise-dependent variance.
 struct SeededGenerator {

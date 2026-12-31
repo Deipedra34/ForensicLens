@@ -1,0 +1,37 @@
+name: Decode benchmark
+
+# Times the pure-Swift JPEG and PNG decoders on 12- and 24-megapixel images
+# and measures their peak memory (scripts/benchmark/decode.sh). The table
+# lands in the job summary; README.md's "Decoding performance" section
+# quotes it. Like benchmark.yml this isn't a PR gate -- shared runners are
+# too noisy for that -- it runs when the decoders change, or on demand.
+on:
+  workflow_dispatch: {}
+  push:
+    paths:
+      - "Sources/ImageDecoding/**"
+      - "Sources/forensiclens-benchmark/**"
+      - "scripts/benchmark/decode.sh"
+      - "scripts/benchmark/make_decode_images.py"
+      - ".github/workflows/decode-benchmark.yml"
+
+jobs:
+  decode-benchmark:
+    # Pinned to ubuntu-24.04 and Swift 6.3.3 for the reasons given in
+    # benchmark.yml.
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Swift toolchain
+        uses: swift-actions/setup-swift@v3
+        with:
+          swift-version: "6.3.3"
+          skip-verify-signature: true
+
+      - name: Install Pillow (to write the test images)
+        run: python3 -m pip install --user pillow
+
+      - name: Time the decoders
+        run: scripts/benchmark/decode.sh
