@@ -262,6 +262,11 @@ jobs:
       - name: Run tests without FFmpeg
         run: swift test
 
+      # Every CLI example in the README, run as written on JPEG, PNG, BMP
+      # and PPM files (HEIC and WebP are skipped: no libheif/libwebp here).
+      - name: Run the README's CLI examples
+        run: scripts/readme-examples.sh "$(swift build --show-bin-path)/forensiclens-cli"
+
   # The decoder tests compare against reference pixels stored next to each
   # fixture. For PNG those references come from the fixture generator, so
   # this job has libpng (through Netpbm's pngtopnm) decode every PNG fixture
