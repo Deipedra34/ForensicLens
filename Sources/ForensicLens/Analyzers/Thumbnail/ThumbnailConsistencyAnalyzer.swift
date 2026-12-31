@@ -70,7 +70,7 @@ public struct ThumbnailConsistencyAnalyzer: Analyzer {
         }
 
         guard let format = image.format, format.canCarryEXIF else {
-            return notApplicable("Only JPEG files (and HEIF or WebP files with EXIF metadata) carry an EXIF thumbnail, and this is a \(image.format?.displayName ?? "non-JPEG") file.")
+            return notApplicable("Only JPEG files (and HEIF, WebP or PNG files with EXIF metadata) carry an EXIF thumbnail, and this is a \(image.format?.displayName ?? "non-JPEG") file.")
         }
         guard let exif = ExifReader.read(from: image.rawBytes) else {
             return notApplicable("The file has no EXIF data.")

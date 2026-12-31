@@ -10,13 +10,14 @@
 /// first byte.
 ///
 /// Pure Swift, with no codec library involved: EXIF metadata of a HEIF or
-/// WebP file can be read even where libheif/libwebp aren't installed.
+/// WebP file can be read even where libheif/libwebp aren't installed. PNG
+/// keeps its EXIF in an `eXIf` chunk, found the same way.
 public enum ContainerMetadata {
     /// Largest EXIF block accepted, so a corrupt length field can't trigger
     /// an enormous allocation.
     static let maximumExifSize = 16 * 1024 * 1024
 
-    /// The EXIF data embedded in `data`, a complete HEIF or WebP file, or
+    /// The EXIF data embedded in `data`, a complete HEIF, WebP or PNG file, or
     /// `nil` if it has none, it's malformed, or `data` is another format.
     public static func exifTIFF(in data: [UInt8]) -> [UInt8]? {
         switch ImageFormat.detect(from: data) {
@@ -24,6 +25,9 @@ public enum ContainerMetadata {
             return HEIFExifLocator.exifPayload(in: data).flatMap(tiffBlock(inHEIFPayload:))
         case .webp?:
             return WebPExifLocator.exifPayload(in: data).flatMap(tiffBlock(inWebPPayload:))
+        case .png?:
+            // Laid out like WebP's: TIFF data, perhaps behind the JPEG-style marker.
+            return PNGExifLocator.exifPayload(in: data).flatMap(tiffBlock(inWebPPayload:))
         default:
             return nil
         }

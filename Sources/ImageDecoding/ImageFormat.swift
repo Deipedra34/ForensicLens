@@ -77,11 +77,12 @@ public enum ImageFormat: String, Sendable, CaseIterable {
     }
 
     /// Whether files in this format can carry EXIF metadata: in a JPEG
-    /// `APP1` segment, a HEIF `Exif` item, or a WebP `EXIF` chunk.
+    /// `APP1` segment, a HEIF `Exif` item, a WebP `EXIF` chunk, or a PNG
+    /// `eXIf` chunk.
     public var canCarryEXIF: Bool {
         switch self {
-        case .jpeg, .heif, .webp: return true
-        case .bmp, .ppm, .pgm, .png: return false
+        case .jpeg, .heif, .webp, .png: return true
+        case .bmp, .ppm, .pgm: return false
         }
     }
 

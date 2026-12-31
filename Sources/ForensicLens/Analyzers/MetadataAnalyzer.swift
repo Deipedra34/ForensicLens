@@ -290,9 +290,10 @@ enum MetadataAnomaly {
 extension MetadataAnalyzer {
     /// The finding for a file that can carry EXIF but doesn't. Camera
     /// originals in JPEG or HEIF (every iPhone HEIC capture) virtually always
-    /// have EXIF, so its absence there is flagged (if configured). WebP is
-    /// different: most WebP files are web exports whose encoder never wrote
-    /// EXIF, so a missing block says nothing about editing.
+    /// have EXIF, so its absence there is flagged (if configured). WebP and
+    /// PNG are different: most such files are web exports or screenshots
+    /// whose encoder never wrote EXIF, so a missing block says nothing about
+    /// editing.
     fileprivate func missingExifFinding(format: ImageFormat, config: ForensicLensConfig) -> AnalyzerFinding {
         let missing: (summary: String, indicator: String, clean: String)
         switch format {
@@ -306,6 +307,11 @@ extension MetadataAnalyzer {
             return AnalyzerFinding.clean(
                 analyzerID: identifier,
                 summary: "No EXIF metadata found in this WebP file. Most WebP files carry none (web encoders rarely write it), so its absence isn't treated as suspicious."
+            )
+        case .png:
+            return AnalyzerFinding.clean(
+                analyzerID: identifier,
+                summary: "No EXIF metadata found in this PNG file. Most PNG files carry none (cameras don't write PNG, and few editors add an eXIf chunk), so its absence isn't treated as suspicious."
             )
         default:
             missing = (
@@ -392,8 +398,8 @@ struct ExifThumbnail: Equatable {
 enum ExifReader {
     private static let exifPreamble: [UInt8] = Array("Exif\0\0".utf8)
 
-    /// Locates the EXIF block in a JPEG (its APP1/Exif segment), HEIF, or
-    /// WebP file, parses its TIFF structure, and extracts the tags
+    /// Locates the EXIF block in a JPEG (its APP1/Exif segment), HEIF,
+    /// WebP, or PNG file, parses its TIFF structure, and extracts the tags
     /// `ExifSummary` cares about. Returns `nil` if no EXIF block is present
     /// or it's malformed.
     static func read(from data: [UInt8]) -> ExifSummary? {
