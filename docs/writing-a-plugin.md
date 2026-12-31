@@ -120,7 +120,7 @@ struct FlatRegions: ForensicDetector {
 
 Images are always given whole, never tile by tile, whatever the tiling settings are. Image size is limited only by memory. If your detector is expensive, scale its work to the image, or return `.notAssessed` above a size you can handle.
 
-A JPEG file's pixels may be missing: this build doesn't decode JPEG pixels. Formats that need an optional codec library are also missing pixels when the library isn't installed. In those cases `pixels` is `nil`. For a still image, ForensicLens reports your detector as not applicable without calling it.
+Since 3.7 your detector gets decoded pixels for JPEG and PNG files as well as BMP and PPM/PGM: 8-bit, one channel for grayscale and three (RGB) otherwise, in stored orientation (the EXIF orientation is not applied), with any PNG alpha dropped. Pixels can still be missing: for a JPEG variant ForensicLens doesn't decode (CMYK, 12-bit, lossless or arithmetic-coded), for any JPEG when the user sets `decoding.jpegPixels: false`, and for HEIF/HEIC or WebP when libheif or libwebp isn't installed. In those cases `pixels` is `nil`. For a still image, ForensicLens reports your detector as not applicable without calling it.
 
 ## 5. What a detector returns: `PluginFinding`
 
