@@ -26,6 +26,9 @@ struct EvalOptions: Equatable {
     var configPath = "forensiclens.yaml"
     var extensions = defaultExtensions
     var maxConcurrency = max(1, ProcessInfo.processInfo.activeProcessorCount)
+    /// Leave images scored on metadata only (pixels not decoded) out of the
+    /// metrics, as if they were skipped.
+    var excludeMetadataOnly = false
 }
 
 enum EvalCLIError: Error, Equatable, CustomStringConvertible {
@@ -142,6 +145,8 @@ enum EvalCLI {
                         .filter { !$0.isEmpty }
                 )
                 guard !options.extensions.isEmpty else { throw EvalCLIError.emptyExtensions }
+            case "--exclude-metadata-only":
+                options.excludeMetadataOnly = true
             case "--max-concurrency":
                 let raw = try value(for: arg)
                 guard let parsed = Int(raw), parsed > 0 else {
@@ -174,12 +179,13 @@ enum EvalCLI {
         // verification to every image; built once for the whole run.
         let prnuReference = try PRNUReferenceFingerprint.loadIfConfigured(config.prnu, loadOptions: config.imageLoadOptions)
         let analyzer = BatchFileAnalyzer(engine: ForensicLensEngine(config: config, prnuReference: prnuReference))
-        let run = await Evaluator.run(
+        var run = await Evaluator.run(
             dataset: dataset,
             analyzer: analyzer,
             maxConcurrency: options.maxConcurrency,
             onFileComplete: BatchRunner.logProgressToStandardError
         )
+        if options.excludeMetadataOnly { run = run.excludingMetadataOnly() }
         guard !run.samples.isEmpty else { throw EvalCLIError.noImagesAnalyzed(skipped: run.skipped.count) }
 
         if options.sweep {
@@ -251,6 +257,10 @@ enum EvalCLI {
                                   layout. Defaults to "\(EvalOptions.defaultExtensions.sorted().joined(separator: ","))".
           --max-concurrency <n>  Maximum images analyzed at once. Defaults to the
                                   number of available CPU cores.
+          --exclude-metadata-only
+                                 Leave out of the metrics, as skipped, images only
+                                  metadata checks could score because their pixels
+                                  weren't decoded (CMYK or 12-bit JPEGs, say).
 
         EXAMPLES:
           forensiclens-eval --dataset ~/datasets/casia2-prepared

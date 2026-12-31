@@ -204,6 +204,22 @@ final class EvaluationToolTests: XCTestCase {
         XCTAssertFalse(EvaluationReportFormatter.text(plain).contains("metadata only"))
     }
 
+    func testMetadataOnlyImagesCanBeExcludedFromTheMetrics() throws {
+        let options = try XCTUnwrap(EvalCLI.parse(["--dataset", "/data", "--exclude-metadata-only"]))
+        XCTAssertTrue(options.excludeMetadataOnly)
+        XCTAssertFalse(try XCTUnwrap(EvalCLI.parse(["--dataset", "/data"])).excludeMetadataOnly)
+
+        let run = EvaluationRun(samples: [
+            ScoredSample(path: "a.jpg", label: .authentic, score: 5),
+            ScoredSample(path: "b.jpg", label: .tampered, score: 8, metadataOnlyReason: "Unsupported image format variant: JPEG with CMYK or YCCK color"),
+        ], skipped: [SkippedSample(path: "c.jpg", label: .tampered, reason: "could not read file")])
+        let excluded = run.excludingMetadataOnly()
+        XCTAssertEqual(excluded.samples.map(\.path), ["a.jpg"])
+        XCTAssertEqual(excluded.skipped.map(\.path), ["b.jpg", "c.jpg"])
+        XCTAssertTrue(excluded.skipped[0].reason.hasPrefix("excluded: scored on metadata only. Unsupported image format variant"), excluded.skipped[0].reason)
+        XCTAssertEqual(DatasetCounts(run: excluded), DatasetCounts(authentic: 1, tampered: 0, skipped: 2))
+    }
+
     func testSweepRunWritesCSVAndPicksAPerfectThreshold() async throws {
         let root = try makeSyntheticDataset()
         defer { try? FileManager.default.removeItem(at: root) }

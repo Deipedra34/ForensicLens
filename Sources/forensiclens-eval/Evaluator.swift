@@ -30,6 +30,20 @@ struct EvaluationRun: Sendable {
     var scores: [(label: GroundTruth, score: Double)] {
         samples.map { ($0.label, $0.score) }
     }
+
+    /// This run with images scored on metadata only moved to `skipped`
+    /// (`forensiclens-eval --exclude-metadata-only`), so the metrics cover
+    /// only images whose pixels were analyzed.
+    func excludingMetadataOnly() -> EvaluationRun {
+        let moved = samples.compactMap { sample -> SkippedSample? in
+            guard let reason = sample.metadataOnlyReason else { return nil }
+            return SkippedSample(path: sample.path, label: sample.label, reason: "excluded: scored on metadata only. \(reason)")
+        }
+        return EvaluationRun(
+            samples: samples.filter { $0.metadataOnlyReason == nil },
+            skipped: (skipped + moved).sorted { $0.path < $1.path }
+        )
+    }
 }
 
 /// Runs the full analysis pipeline over a labeled dataset.
