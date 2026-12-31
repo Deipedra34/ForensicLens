@@ -64,7 +64,7 @@ final class HEIFWebPBatchTests: XCTestCase {
 
     func testFormatsCommandListsEveryFormatAndTheCodecLibraries() async throws {
         let report = FormatsCommand.report()
-        for expected in ["BMP", "PPM/PGM", "JPEG", "HEIF/HEIC", "WebP", ".heic .heif .hif", ".webp", "not applicable"] {
+        for expected in ["BMP", "PPM/PGM", "JPEG", "PNG", ".jpg .jpeg", ".png", "HEIF/HEIC", "WebP", ".heic .heif .hif", ".webp", "not applicable", "decoding.jpegPixels"] {
             XCTAssertTrue(report.contains(expected), "missing \"\(expected)\" in:\n\(report)")
         }
         for library in CodecLibrary.allCases {

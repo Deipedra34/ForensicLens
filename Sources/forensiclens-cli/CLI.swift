@@ -19,7 +19,8 @@ enum CLI {
     /// File extensions `batch` picks up when `--extensions` isn't given:
     /// JPEG and PNG as before, plus HEIF/HEIC and WebP, so phone photos are
     /// found without any extra flag.
-    static let defaultBatchExtensions: [String] = ["jpg", "jpeg", "png"] + ImageFormat.heif.fileExtensions + ImageFormat.webp.fileExtensions
+    static let defaultBatchExtensions: [String] = ImageFormat.jpeg.fileExtensions + ImageFormat.png.fileExtensions
+        + ImageFormat.heif.fileExtensions + ImageFormat.webp.fileExtensions
 
     static func run(arguments: [String]) async -> Int32 {
         guard arguments.count > 1 else {
@@ -891,10 +892,10 @@ enum CLI {
                                  reports and JSON output carry it).
 
         EXAMPLES:
-          forensiclens-cli report photo.bmp
-          forensiclens-cli report photo.bmp --narrative full
+          forensiclens-cli report photo.jpg
+          forensiclens-cli report screenshot.png --narrative full
           forensiclens-cli report IMG_0001.HEIC
-          forensiclens-cli ela photo.bmp --json
+          forensiclens-cli ela photo.jpg --json
           forensiclens-cli report photo.bmp --html-report photo-report.html
           forensiclens-cli clone photo.ppm --config custom.yaml
           forensiclens-cli report large-photo.bmp --tile-size 512
@@ -903,7 +904,7 @@ enum CLI {
           forensiclens-cli prnu photo.ppm
           forensiclens-cli prnu photo.ppm --reference camera-reference/
           forensiclens-cli cfa photo.ppm
-          forensiclens-cli jpegghost photo-from-jpeg.bmp
+          forensiclens-cli jpegghost photo.jpg
           forensiclens-cli thumbnail camera-photo.jpg
           forensiclens-cli aigenerated render.bmp
           forensiclens-cli noiselevel photo.ppm --html-report noise.html

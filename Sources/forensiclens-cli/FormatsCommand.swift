@@ -13,7 +13,8 @@ enum FormatsCommand {
         let rows: [(name: String, formats: [ImageFormat], support: String)] = [
             ("BMP", [.bmp], "decoded (built in): every analyzer"),
             ("PPM/PGM", [.ppm, .pgm], "decoded (built in): every analyzer"),
-            ("JPEG", [.jpeg], "metadata only: EXIF analysis and the EXIF thumbnail check (JPEG pixels aren't decoded yet)"),
+            ("JPEG", [.jpeg], "decoded (built in): every analyzer; CMYK, 12-bit, lossless and arithmetic-coded JPEGs get metadata analysis only"),
+            ("PNG", [.png], "decoded (built in): every analyzer"),
             ("HEIF/HEIC", [.heif], codecSupport(.libheif)),
             ("WebP", [.webp], codecSupport(.libwebp)),
         ]
@@ -24,6 +25,7 @@ enum FormatsCommand {
         lines.append("")
         lines.append("HEIF/HEIC and WebP skip the JPEG-specific analyzers (ELA, double compression, JPEG ghost),")
         lines.append("which report \"not applicable\" for them; every other analyzer runs on the decoded pixels.")
+        lines.append("Set decoding.jpegPixels: false in the config file to analyze only JPEG metadata, as before 3.7.")
 
         lines.append("")
         lines.append("Video and audio formats (decoded by ffmpeg and ffprobe, run as separate programs):")
