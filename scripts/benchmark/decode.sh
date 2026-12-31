@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Times the JPEG and PNG decoders on 12- and 24-megapixel images and
-# measures each decode's peak memory, printing a Markdown table (and
-# appending it to the GitHub Actions job summary when run there).
+# measures each decode's peak memory, printing a Markdown table. On GitHub
+# Actions the table also goes to the job summary, and each row becomes a
+# notice annotation, which the run's overview page (and the checks API)
+# show without opening the log.
 #
 #   scripts/benchmark/decode.sh
 #
@@ -26,6 +28,9 @@ for file in "$images"/12mp-baseline.jpg "$images"/12mp-progressive.jpg "$images"
   bytes="$(stat -c %s "$file")"
   table+="
 | $name ($((bytes / 1024 / 1024)) MiB) | $format | $dimensions, $megapixels | $timing | $((rss_kib / 1024)) MiB |"
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    echo "::notice title=Decode $name::$format, $dimensions ($megapixels), $((bytes / 1024 / 1024)) MiB file: $timing, peak memory $((rss_kib / 1024)) MiB ($(uname -m), $(nproc) cores)"
+  fi
 done
 
 echo "$table"
