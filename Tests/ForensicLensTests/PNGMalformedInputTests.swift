@@ -87,6 +87,40 @@ final class PNGMalformedInputTests: XCTestCase {
         return nil
     }
 
+    func testRandomDamageNeverCrashes() throws {
+        // Several random bytes changed at once, in the compressed stream
+        // with the CRC fixed up, and fed both to the whole decoder and
+        // straight to the inflater, which has no Adler-32 check to stop
+        // it early. A fixed sequence, so a failure can be reproduced.
+        var state: UInt64 = 0x2545_F491_4F6C_DD1D
+        func next(_ bound: Int) -> Int {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((state >> 33) % UInt64(bound))
+        }
+        var outcomes = 0
+        for name in compactFixtures + ["fixed-huffman", "huffman-only", "run-length", "stored-blocks", "rgb-16-interlaced"] {
+            let png = try fixture(name)
+            let expectedSize = try PNGDecoder.decode(png).pixels.count * 2
+            let idat = try XCTUnwrap(idatRange(png), name)
+            for _ in 0..<150 {
+                var damaged = png
+                for _ in 0..<(1 + next(4)) {
+                    damaged[idat.lowerBound + next(idat.count)] = UInt8(next(256))
+                }
+                let crc = PNGChecksum.crc32(damaged[(idat.lowerBound - 4)..<idat.upperBound])
+                damaged.replaceSubrange(idat.upperBound..<(idat.upperBound + 4), with: TestPNGEncoder.bigEndian32(Int(crc)))
+                if let image = try? PNGDecoder.decode(damaged) {
+                    XCTAssertEqual(image.pixels.count, image.width * image.height * image.channels, name)
+                }
+                if let result = try? Inflater.inflate(damaged, from: idat.lowerBound + 2, expectedSize: expectedSize) {
+                    XCTAssertEqual(result.output.count, expectedSize, name)
+                }
+                outcomes += 1
+            }
+        }
+        XCTAssertEqual(outcomes, 150 * 9)
+    }
+
     func testDecompressionBombIsStoppedAtTheImageSize() throws {
         // A 1x1 image whose data would inflate to about 10 MB.
         var writer = DeflateBitWriter()
