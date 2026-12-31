@@ -52,6 +52,9 @@ enum CLI {
         if command == "detectors" {
             return runDetectors(parsed)
         }
+        if command == "info" {
+            return runInfo(parsed)
+        }
 
         guard let imagePath = parsed.positionals.first else {
             eprint("Error: missing <image-path> argument.")
@@ -177,6 +180,26 @@ enum CLI {
         guard image.pixels == nil else { return nil }
         let reason = image.pixelDecodingFailure.map { ": \($0)" } ?? ""
         return "Warning: only metadata checks could run on this image, because its pixels weren't decoded\(reason)"
+    }
+
+    // MARK: - Info
+
+    /// Handles `info`: describes an image file without analyzing it (see
+    /// `InfoCommand`).
+    private static func runInfo(_ parsed: ParsedArguments) -> Int32 {
+        guard let path = parsed.positionals.first else {
+            eprint("Error: missing <image-path> argument.")
+            return 1
+        }
+        do {
+            let config = try ConfigLoader.load(contentsOfFile: parsed.options["--config"] ?? "forensiclens.yaml")
+            let info = try InfoCommand.info(path: path, bytes: readFile(path), options: config.imageLoadOptions)
+            print(parsed.flags.contains("--json") ? try jsonString(for: info) : InfoCommand.text(info))
+            return 0
+        } catch {
+            eprint("Error: \(error)")
+            return 1
+        }
     }
 
     // MARK: - Detectors
@@ -717,6 +740,7 @@ enum CLI {
           forensiclens-cli <command> <video-path> [--json] [--config <path>] [video options]
           forensiclens-cli batch <directory|file>... [options]
           forensiclens-cli formats
+          forensiclens-cli info <image-path> [--json] [--config <path>]
           forensiclens-cli detectors [--plugins <dir>] [--disable <ids>]
           forensiclens-cli generate-keypair <path-prefix>
           forensiclens-cli verify-report <report> --public-key <file> [--input <file>]
@@ -755,6 +779,9 @@ enum CLI {
           formats             List the image formats this build handles, and whether the
                                libheif/libwebp libraries for HEIF/HEIC and WebP were found;
                                then the video and audio formats, and whether ffmpeg was found.
+          info                Describe an image without analyzing it: format, size, whether
+                               its pixels decode (and why not), and for a JPEG its coding,
+                               chroma subsampling and estimated quality.
           detectors           List every detector: the built-in checks and those loaded
                                plugins provide, with what each examines and whether it
                                runs. Plugins that couldn't load are listed with the reason.
