@@ -1971,6 +1971,28 @@ forensiclens-cli report large-photo.bmp --tile-size 512 --json
 forensiclens-cli report large-photo.bmp --no-tiling --json
 ```
 
+### Decoding performance
+
+Decoding comes before any analysis, so it's measured separately, by [`.github/workflows/decode-benchmark.yml`](.github/workflows/decode-benchmark.yml) running `scripts/benchmark/decode.sh`:
+
+```sh
+scripts/benchmark/decode.sh                       # Linux, with Python 3 and Pillow
+forensiclens-benchmark decode photo.jpg --runs 5  # one file, anywhere
+```
+
+The test images are photo-like (gradients with coarse and fine noise), written by Pillow: a baseline and a progressive JPEG at quality 90, 4:2:0, and an 8-bit RGB PNG at zlib level 6. Time is the median of 3 decodes in one process; peak memory is the whole process's maximum resident set (GNU `time`), so it includes the file, the decoded image and the runtime. Measured on a GitHub-hosted `ubuntu-24.04` runner (x86_64, 4 cores), Swift 6.3.3, release build, on 2026-12-31:
+
+| Image | Format | File size | Decode time | Peak memory |
+|---|---|---|---|---|
+| 12 MP (4000x3000) | baseline JPEG | 3 MiB | 154 ms | 74 MiB |
+| 12 MP (4000x3000) | progressive JPEG | 3 MiB | 271 ms | 108 MiB |
+| 12 MP (4000x3000) | PNG | 24 MiB | 283 ms | 169 MiB |
+| 24 MP (6000x4000) | baseline JPEG | 7 MiB | 315 ms | 129 MiB |
+| 24 MP (6000x4000) | progressive JPEG | 6 MiB | 553 ms | 151 MiB |
+| 24 MP (6000x4000) | PNG | 49 MiB | 599 ms | 287 MiB |
+
+Decoding is single-threaded and scales about linearly with pixel count. A progressive JPEG takes nearly twice as long as a baseline one, because it keeps every quantized coefficient (2 bytes per pixel per component) until its last scan and reads the data in several passes; a baseline file is decoded straight into the output. A PNG's peak is its compressed data, the inflated scanlines (3 bytes per pixel plus a filter byte per row) and the decoded image at once. Shared runners are noisy, so treat the times as a rough guide.
+
 ## Evaluation
 
 The benchmark above measures how *fast* ForensicLens is. `forensiclens-eval` measures how *accurate* it is: it runs the full analysis pipeline (the same `ForensicLensEngine` / `SuspicionScorer` path and the same skip-on-error fault isolation `batch` uses) over a labeled dataset of authentic and tampered images, flags each image whose suspicion score meets a threshold, and reports precision, recall, F1, accuracy, and the confusion matrix. "Tampered" is the positive class, so precision answers "of the images ForensicLens flagged, how many were really tampered?" and recall answers "of the tampered images, how many did it flag?"
