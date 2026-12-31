@@ -2,6 +2,24 @@
 
 Notable changes, newest first. Each release's tag message has the same summary.
 
+## 3.7.0
+
+JPEG and PNG pixel decoding.
+
+> **Behavior change: JPEG scores change, and `--fail-threshold` checks can start failing.** Before 3.7 a JPEG got only metadata analysis (EXIF and the thumbnail check), and every pixel detector skipped it. Now every detector runs on its pixels, so a JPEG's score can go up or down, and a GitHub Action, pre-commit hook or script that passed under 3.6 can fail under 3.7 (or the other way round). PNG files, which 3.6 reported as skipped, are now analyzed and can fail a check too. Re-run your images and look at the scores before upgrading a pinned check. To keep the 3.6 behavior for JPEG, set `decoding.jpegPixels: false` in `forensiclens.yaml`. Results from 3.6 and 3.7 aren't comparable.
+
+- **JPEG decoding in pure Swift**, with no new dependency: baseline, extended sequential and progressive Huffman-coded files, in one scan or several; grayscale, YCbCr and Adobe RGB; 4:4:4, 4:2:2, 4:2:0, 4:4:0, 4:1:1 and other sampling; restart markers. The IDCT, chroma upsampling and color conversion follow libjpeg-turbo's defaults, and reference tests require every pixel within 1 of libjpeg-turbo's output. Decoded pixels may still differ slightly from other decoders.
+- **CMYK/YCCK, 12-bit, lossless, hierarchical and arithmetic-coded JPEGs** aren't decoded. They still get metadata analysis, and every report says why the pixel checks didn't run ("Unsupported image format variant: JPEG with ..."): a stderr warning in the CLI, a note in batch and `forensiclens-eval` output, a notice in the HTML report, `pixelDecodingFailure` in the web demo.
+- **PNG decoding in pure Swift**, inflate included: every color type, bit depths 1 to 16, all five filters, Adam7 interlacing, with CRC-32 and Adler-32 checked. 16-bit samples are reduced to 8 bits and alpha is dropped. EXIF is read from the `eXIf` chunk. Reference tests require an exact match, and CI checks the references against libpng.
+- **Every image detector runs on JPEG and PNG.** The JPEG-specific checks (ELA, double compression, JPEG ghosts) treat PNG like BMP: they run, since a PNG is often a decoded JPEG that keeps its compression history, and JPEG ghost detection reports "not applicable" when there's none. JPEG compression weakens sensor-noise (PRNU) and demosaicing (CFA) traces, so those checks report "not assessed" more often on JPEGs; on a JPEG that result now names the quality the file was saved at, estimated from its quantization table.
+- **Accepted everywhere images are:** the CLI (`batch` picks up `.jpg`, `.jpeg` and `.png` by default), the GitHub Action, the pre-commit hook, the REST API, the review dashboard, the HTML report, `forensiclens-eval` (CASIA's JPEGs no longer need converting), PRNU reference folders and the web demo. The "convert JPEGs first" messages are gone.
+- **Orientation:** pixels stay as stored. The EXIF orientation is read and used only to draw the HTML report's and the web demo's overlays over the image as browsers show it.
+- **The HTML report** gives the file's format, size and estimated JPEG quality under the header.
+- **Safety:** sizes are checked against `DecodingLimits` before anything is allocated (2^27 pixels, 100 progressive scans, 512 MiB of inflated PNG data), and a header whose image its data couldn't possibly code is refused up front. Truncated, corrupt and hostile files end in an error, never a crash or a hang; tests cut every fixture at every offset, flip every byte, damage compressed data at random, and try decompression bombs.
+- **Thresholds were developed on synthetic images.** No detection accuracy has been measured on real JPEG datasets for this release, so none is claimed; `forensiclens-eval` is there to measure it on yours.
+- The C JPEG stub is removed. Decode time and peak memory for 12 and 24 MP images are measured by a new `decode-benchmark` workflow and listed in the README.
+- CI runs every CLI and evaluation example in the README as written.
+
 ## 3.6.0
 
 Review dashboard.
