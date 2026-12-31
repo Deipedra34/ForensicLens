@@ -2021,7 +2021,7 @@ The benchmark above measures how *fast* ForensicLens is. `forensiclens-eval` mea
    images/Tp_D_NRN_S_N_ani00018_sec00096_00138.bmp,tampered
    ```
 
-A missing `authentic/` or `tampered/` folder, an empty class, a malformed manifest line, or an unknown label stops the run with an error naming the problem (and the manifest line number, where relevant). An individual unreadable or undecodable image, on the other hand, is logged as a warning, skipped, excluded from the metrics, and listed under `skipped` in the JSON report -- exactly like `batch`. A JPEG that could only be scored from its metadata (see `batch` under [CLI usage](#cli-usage)) is kept in the metrics, but the report counts such images (`counts.metadataOnly`), notes them under the header, and marks each sample with `metadataOnlyReason` in JSON, so you can see how many of the scores rest on metadata alone.
+A missing `authentic/` or `tampered/` folder, an empty class, a malformed manifest line, or an unknown label stops the run with an error naming the problem (and the manifest line number, where relevant). An individual unreadable or undecodable image, on the other hand, is logged as a warning, skipped, excluded from the metrics, and listed under `skipped` in the JSON report -- exactly like `batch`. A JPEG that could only be scored from its metadata (see `batch` under [CLI usage](#cli-usage)) is kept in the metrics, but the report counts such images (`counts.metadataOnly`), notes them under the header, and marks each sample with `metadataOnlyReason` in JSON, so you can see how many of the scores rest on metadata alone. `--exclude-metadata-only` leaves them out of the metrics instead, listed under `skipped` with the reason, to measure what the pixel analysis does by itself.
 
 ### Using CASIA
 
@@ -2062,6 +2062,9 @@ swift run -c release forensiclens-eval --dataset casia2-prepared --threshold 30 
 
 # Sweep thresholds 0-100 in steps of 5 and report which one maximizes F1
 swift run -c release forensiclens-eval --dataset casia2-prepared --sweep
+
+# The same, counting only images whose pixels were decoded and analyzed
+swift run -c release forensiclens-eval --dataset casia2-prepared --sweep --exclude-metadata-only
 
 # Finer sweep over a narrower range, exported as CSV for plotting precision/recall curves
 swift run -c release forensiclens-eval --dataset casia2-flat/manifest.csv \
