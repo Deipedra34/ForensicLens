@@ -162,3 +162,56 @@ struct PNGChunkReader {
         return Chunk(type: type, data: body, crcMatches: crc == stored)
     }
 }
+
+/// PNG's row filters (filter method 0).
+enum PNGFilter {
+    /// Reverses the filters of `rows` consecutive rows in place. Each row
+    /// is a filter-type byte and `rowBytes` filtered bytes; `bytesPerPixel`
+    /// (at least 1) is how far back the "left" byte is.
+    static func unfilter(_ data: UnsafeMutablePointer<UInt8>, rows count: Int, rowBytes: Int, bytesPerPixel: Int) throws {
+        let stride = rowBytes + 1
+        let left = Swift.min(bytesPerPixel, rowBytes)
+        for row in 0..<count {
+            let line = data + row * stride + 1
+            // The first row's "previous row" is all zeros.
+            let previous: UnsafeMutablePointer<UInt8>? = row > 0 ? data + (row - 1) * stride + 1 : nil
+            switch data[row * stride] {
+            case 0:
+                break
+            case 1: // Sub
+                for i in left..<rowBytes { line[i] &+= line[i - bytesPerPixel] }
+            case 2: // Up
+                guard let previous else { break }
+                for i in 0..<rowBytes { line[i] &+= previous[i] }
+            case 3: // Average
+                if let previous {
+                    for i in 0..<left { line[i] &+= previous[i] >> 1 }
+                    for i in left..<rowBytes { line[i] &+= UInt8((Int(line[i - bytesPerPixel]) + Int(previous[i])) >> 1) }
+                } else {
+                    for i in left..<rowBytes { line[i] &+= line[i - bytesPerPixel] >> 1 }
+                }
+            case 4: // Paeth
+                if let previous {
+                    for i in 0..<left { line[i] &+= previous[i] }
+                    for i in left..<rowBytes {
+                        line[i] &+= paeth(Int(line[i - bytesPerPixel]), Int(previous[i]), Int(previous[i - bytesPerPixel]))
+                    }
+                } else {
+                    // With no previous row, Paeth always predicts the left byte.
+                    for i in left..<rowBytes { line[i] &+= line[i - bytesPerPixel] }
+                }
+            case let type:
+                throw PNGDecodingError.corrupt("filter type \(type)")
+            }
+        }
+    }
+
+    @inline(__always)
+    static func paeth(_ a: Int, _ b: Int, _ c: Int) -> UInt8 {
+        let pa = abs(b - c)
+        let pb = abs(a - c)
+        let pc = abs(a + b - 2 * c)
+        if pa <= pb && pa <= pc { return UInt8(truncatingIfNeeded: a) }
+        return UInt8(truncatingIfNeeded: pb <= pc ? b : c)
+    }
+}
