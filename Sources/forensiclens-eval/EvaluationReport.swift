@@ -5,18 +5,23 @@ struct DatasetCounts: Equatable, Codable, Sendable {
     let authentic: Int
     let tampered: Int
     let skipped: Int
+    /// Analyzed images (counted in `authentic` or `tampered`) that only
+    /// metadata checks could score, because their pixels weren't decoded.
+    let metadataOnly: Int
 
-    init(authentic: Int, tampered: Int, skipped: Int) {
+    init(authentic: Int, tampered: Int, skipped: Int, metadataOnly: Int = 0) {
         self.authentic = authentic
         self.tampered = tampered
         self.skipped = skipped
+        self.metadataOnly = metadataOnly
     }
 
     init(run: EvaluationRun) {
         self.init(
             authentic: run.samples.filter { $0.label == .authentic }.count,
             tampered: run.samples.filter { $0.label == .tampered }.count,
-            skipped: run.skipped.count
+            skipped: run.skipped.count,
+            metadataOnly: run.samples.filter { $0.metadataOnlyReason != nil }.count
         )
     }
 }
@@ -114,13 +119,19 @@ enum EvaluationReportFormatter {
     // MARK: - Helpers
 
     private static func header(dataset: String, counts: DatasetCounts) -> [String] {
-        [
+        var lines = [
             "ForensicLens Evaluation",
             "=======================",
             "Dataset: \(dataset)",
-            "Analyzed: \(counts.authentic + counts.tampered) images (\(counts.authentic) authentic, \(counts.tampered) tampered), \(counts.skipped) skipped",
-            ""
+            "Analyzed: \(counts.authentic + counts.tampered) images (\(counts.authentic) authentic, \(counts.tampered) tampered), \(counts.skipped) skipped"
         ]
+        if counts.metadataOnly > 0 {
+            // Their scores rest on metadata checks alone, so they pull the
+            // metrics toward what metadata analysis can do by itself.
+            lines.append("Note: \(counts.metadataOnly) of the analyzed images were scored on metadata only, because their pixels couldn't be decoded (CMYK or 12-bit JPEGs, say, or decoding.jpegPixels: false). Their paths carry metadataOnlyReason in --format json.")
+        }
+        lines.append("")
+        return lines
     }
 
     private static func confusionMatrixLines(_ m: ConfusionMatrix) -> [String] {

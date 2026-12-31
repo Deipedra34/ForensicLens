@@ -6,6 +6,10 @@ struct ScoredSample: Equatable, Codable, Sendable {
     let path: String
     let label: GroundTruth
     let score: Double
+    /// Set when only metadata checks could score this image, because its
+    /// pixels weren't decoded (see `BatchAnalysisResult.metadataOnlyReason`).
+    /// Left out of the JSON otherwise.
+    var metadataOnlyReason: String? = nil
 }
 
 /// One dataset image that couldn't be analyzed (unreadable, undecodable,
@@ -60,7 +64,8 @@ enum Evaluator {
             guard let label = labels[result.filePath] else { continue }
             switch result.outcome {
             case .analyzed(let report):
-                samples.append(ScoredSample(path: result.filePath, label: label, score: report.overallScore))
+                samples.append(ScoredSample(path: result.filePath, label: label, score: report.overallScore,
+                                            metadataOnlyReason: result.metadataOnlyReason))
             case .skipped(let reason):
                 skipped.append(SkippedSample(path: result.filePath, label: label, reason: reason))
             }

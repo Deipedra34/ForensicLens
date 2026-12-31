@@ -187,6 +187,23 @@ final class EvaluationToolTests: XCTestCase {
         XCTAssertEqual(report.result.f1, report.result.confusionMatrix.f1)
     }
 
+    func testImagesScoredOnMetadataOnlyAreCountedAndNoted() throws {
+        let run = EvaluationRun(samples: [
+            ScoredSample(path: "a.jpg", label: .authentic, score: 5),
+            ScoredSample(path: "b.jpg", label: .tampered, score: 8, metadataOnlyReason: "Unsupported image format variant: JPEG with CMYK or YCCK color")
+        ], skipped: [])
+        let report = EvaluationReport(dataset: "/data", run: run, threshold: 50)
+        XCTAssertEqual(report.counts, DatasetCounts(authentic: 1, tampered: 1, skipped: 0, metadataOnly: 1))
+        XCTAssertTrue(EvaluationReportFormatter.text(report).contains("Note: 1 of the analyzed images were scored on metadata only"))
+
+        let json = try EvaluationReportFormatter.json(report)
+        XCTAssertEqual(try JSONDecoder().decode(EvaluationReport.self, from: Data(json.utf8)), report)
+        XCTAssertEqual(json.components(separatedBy: "metadataOnlyReason").count, 2, "only the metadata-only sample carries the key")
+
+        let plain = EvaluationReport(dataset: "/data", run: EvaluationRun(samples: [run.samples[0]], skipped: []), threshold: 50)
+        XCTAssertFalse(EvaluationReportFormatter.text(plain).contains("metadata only"))
+    }
+
     func testSweepRunWritesCSVAndPicksAPerfectThreshold() async throws {
         let root = try makeSyntheticDataset()
         defer { try? FileManager.default.removeItem(at: root) }
