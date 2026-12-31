@@ -137,6 +137,8 @@ public enum ConfigLoader {
             try applyNoiseLevel(key: key, value: value, to: &config.noiseLevel)
         case "report":
             try applyReport(key: key, value: value, to: &config.report)
+        case "decoding":
+            try applyDecoding(key: key, value: value, to: &config.decoding)
         default:
             throw ConfigError.unknownKey(section: section, key: key)
         }
@@ -311,6 +313,15 @@ public enum ConfigLoader {
             noiseLevel.noisyThreshold = try parseDouble(key: key, value: value)
         default:
             throw ConfigError.unknownKey(section: "noiseLevel", key: key)
+        }
+    }
+
+    private static func applyDecoding(key: String, value: String, to decoding: inout ForensicLensConfig.DecodingConfig) throws {
+        switch key {
+        case "jpegPixels":
+            decoding.jpegPixels = try parseBool(key: key, value: value)
+        default:
+            throw ConfigError.unknownKey(section: "decoding", key: key)
         }
     }
 

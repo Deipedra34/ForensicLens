@@ -339,6 +339,16 @@ report:
   # didn't apply to this image. The CLI's --narrative flag overrides both.
   narrativeVerbosity: brief
 
+decoding:
+  # Whether JPEG pixels are decoded, so ELA, clone detection, PRNU, CFA,
+  # JPEG ghosts, noise and AI-generated detection all run on JPEG files.
+  # This is the default since ForensicLens 3.7 and changes JPEG scores
+  # compared with 3.6. Set to false for the 3.6 behavior: metadata-only
+  # analysis of JPEGs (EXIF and thumbnail checks), with the pixel detectors
+  # reported as not applicable -- useful to keep --fail-threshold results
+  # comparable with older reports while you re-baseline.
+  jpegPixels: true
+
 video:
   # Settings for video files (MP4, MOV, MKV, WebM, AVI, MPEG-TS, ...), which
   # the CLI recognizes automatically. Video analysis runs the ffmpeg and

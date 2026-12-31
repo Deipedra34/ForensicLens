@@ -442,6 +442,24 @@ public struct ForensicLensConfig: Codable, Equatable, Sendable {
         public static let `default` = ReportConfig(narrative: true, narrativeVerbosity: .brief)
     }
 
+    /// Settings for how input files are decoded before analysis.
+    public struct DecodingConfig: Codable, Equatable, Sendable {
+        /// Whether JPEG pixels are decoded, so every pixel detector runs on
+        /// JPEG input (the default since 3.7). `false` restores the 3.6
+        /// behavior: JPEGs get metadata-only analysis (EXIF, thumbnail
+        /// consistency) and the pixel detectors report themselves not
+        /// applicable, which keeps scores comparable with reports made
+        /// before 3.7.
+        public var jpegPixels: Bool
+
+        public init(jpegPixels: Bool) {
+            self.jpegPixels = jpegPixels
+        }
+
+        /// Standalone defaults, for the same reason as `TilingConfig.default`.
+        public static let `default` = DecodingConfig(jpegPixels: true)
+    }
+
     /// Settings for the tiling layer (see `Sources/ForensicLens/Tiling`)
     /// that splits a large image into overlapping tiles before handing it
     /// to the analyzers above, rather than processing the whole decoded
@@ -516,6 +534,7 @@ public struct ForensicLensConfig: Codable, Equatable, Sendable {
     public var aiGenerated: AIGeneratedConfig
     public var noiseLevel: NoiseLevelConfig
     public var report: ReportConfig
+    public var decoding: DecodingConfig
 
     /// The raw `key: value` pairs of config sections that belong to optional
     /// modules (see `ConfigLoader.moduleSections`), keyed by section name.
@@ -524,7 +543,7 @@ public struct ForensicLensConfig: Codable, Equatable, Sendable {
     /// to know what those settings mean.
     public var moduleSettings: [String: [String: String]] = [:]
 
-    public init(ela: ELAConfig, metadata: MetadataConfig, cloneDetection: CloneDetectionConfig, doubleCompression: DoubleCompressionConfig, tiling: TilingConfig = TilingConfig.default, prnu: PRNUConfig = PRNUConfig.default, cfa: CFAConfig = CFAConfig.default, jpegGhost: JPEGGhostConfig = JPEGGhostConfig.default, thumbnail: ThumbnailConfig = ThumbnailConfig.default, aiGenerated: AIGeneratedConfig = AIGeneratedConfig.default, noiseLevel: NoiseLevelConfig = NoiseLevelConfig.default, report: ReportConfig = ReportConfig.default) {
+    public init(ela: ELAConfig, metadata: MetadataConfig, cloneDetection: CloneDetectionConfig, doubleCompression: DoubleCompressionConfig, tiling: TilingConfig = TilingConfig.default, prnu: PRNUConfig = PRNUConfig.default, cfa: CFAConfig = CFAConfig.default, jpegGhost: JPEGGhostConfig = JPEGGhostConfig.default, thumbnail: ThumbnailConfig = ThumbnailConfig.default, aiGenerated: AIGeneratedConfig = AIGeneratedConfig.default, noiseLevel: NoiseLevelConfig = NoiseLevelConfig.default, report: ReportConfig = ReportConfig.default, decoding: DecodingConfig = DecodingConfig.default) {
         self.ela = ela
         self.metadata = metadata
         self.cloneDetection = cloneDetection
@@ -537,6 +556,7 @@ public struct ForensicLensConfig: Codable, Equatable, Sendable {
         self.aiGenerated = aiGenerated
         self.noiseLevel = noiseLevel
         self.report = report
+        self.decoding = decoding
     }
 
     /// Reasonable defaults, used when no `forensiclens.yaml` is found and
@@ -584,6 +604,7 @@ public struct ForensicLensConfig: Codable, Equatable, Sendable {
         thumbnail: ThumbnailConfig.default,
         aiGenerated: AIGeneratedConfig.default,
         noiseLevel: NoiseLevelConfig.default,
-        report: ReportConfig.default
+        report: ReportConfig.default,
+        decoding: DecodingConfig.default
     )
 }

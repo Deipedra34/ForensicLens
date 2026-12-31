@@ -35,6 +35,23 @@ public struct ImageData: Sendable {
         self.pixelDecodingFailure = pixels == nil ? pixelDecodingFailure : nil
     }
 
+    /// Choices for `load`.
+    public struct LoadOptions: Equatable, Sendable {
+        /// Whether JPEG pixels are decoded. When `false`, a JPEG loads with
+        /// `pixels == nil`, for metadata-only analysis.
+        public var decodeJPEGPixels: Bool
+
+        public init(decodeJPEGPixels: Bool = true) {
+            self.decodeJPEGPixels = decodeJPEGPixels
+        }
+
+        public static let `default` = LoadOptions()
+    }
+
+    /// The `pixelDecodingFailure` of a JPEG loaded with
+    /// `LoadOptions.decodeJPEGPixels` off.
+    public static let jpegDecodingDisabled = "JPEG pixel decoding is turned off (decoding.jpegPixels: false), so only metadata is analyzed."
+
     /// Loads and decodes `rawBytes`, tolerating JPEG pixel-decode failures.
     ///
     /// Format detection and EXIF extraction don't require a successful pixel
@@ -44,9 +61,12 @@ public struct ImageData: Sendable {
     /// `pixelDecodingFailure`, rather than as a thrown error -- the same
     /// metadata-only analysis every JPEG got before pixels were decoded.
     /// Other formats throw when their pixels can't be decoded.
-    public static func load(_ rawBytes: [UInt8]) throws -> ImageData {
+    public static func load(_ rawBytes: [UInt8], options: LoadOptions = .default) throws -> ImageData {
         guard let format = ImageFormat.detect(from: rawBytes) else {
             throw ImageDecodingError.badMagicNumber
+        }
+        if format == .jpeg && !options.decodeJPEGPixels {
+            return ImageData(rawBytes: rawBytes, pixels: nil, format: format, pixelDecodingFailure: jpegDecodingDisabled)
         }
         do {
             let pixels = try ImageDecoder.decode(rawBytes, as: format)
