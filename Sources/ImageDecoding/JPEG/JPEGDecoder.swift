@@ -128,7 +128,7 @@ public enum JPEGDecoder {
         return try decoder.finish(reachedEnd: reachedEnd)
     }
 
-    private static func isJPEG(_ data: [UInt8]) -> Bool {
+    static func isJPEG(_ data: [UInt8]) -> Bool {
         data.count >= 4 && data[0] == 0xFF && data[1] == 0xD8
     }
 
