@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Scan changed images with ForensicLens
-        uses: Deipedra34/ForensicLens@v1.9.0
+        uses: Deipedra34/ForensicLens@v3.7.0
         with:
           fail-threshold: "70"   # fail at "likely manipulated" or above
           format: table          # table, json, or csv
@@ -42,7 +42,7 @@ The action checks out your repository by itself. You don't need a separate `acti
 By default the action scans only the image files **added or modified** by the current pull request (compared with its base branch) or push (compared with the previous commit). It doesn't scan the whole repository, so it stays fast and only flags new content. To scan specific paths instead, set `path`:
 
 ```yaml
-      - uses: Deipedra34/ForensicLens@v1.9.0
+      - uses: Deipedra34/ForensicLens@v3.7.0
         with:
           path: |
             assets/photos
@@ -84,7 +84,7 @@ With the [pre-commit](https://pre-commit.com) framework, add this to your reposi
 ```yaml
 repos:
   - repo: https://github.com/Deipedra34/ForensicLens
-    rev: v1.9.0
+    rev: v3.7.0
     hooks:
       - id: forensiclens
 ```
@@ -104,10 +104,21 @@ The hook uses pre-commit's `swift` language support. pre-commit builds ForensicL
 
 The integrations analyze exactly what the CLI analyzes. See [Supported Formats](README.md#supported-formats) in the README. Currently:
 
-- **JPEG** files get metadata (EXIF) analysis and the EXIF thumbnail consistency check. Their pixels aren't decoded yet, so pixel-based analyzers (error level analysis, clone detection, double compression, PRNU sensor noise, CFA demosaicing, JPEG ghosts, AI-generated image signals, noise-level consistency) don't contribute to their score.
-- **PNG** files aren't decoded yet. They're reported as skipped and never fail the check.
+- **JPEG** files get every analyzer, the JPEG-specific ones included (since 3.7). JPEGs the decoder doesn't support (CMYK/YCCK, 12-bit, lossless or arithmetic-coded) get metadata analysis and the EXIF thumbnail check only, and the report says why.
+- **PNG** files get every analyzer, plus metadata analysis of an `eXIf` chunk (since 3.7). Like BMP, they keep the JPEG-specific ones, since a PNG is often a decoded JPEG that still carries its compression history.
 - **BMP and PPM/PGM** files get every analyzer. Add them with `extensions` in the action, or `args: [--extensions, "bmp,ppm,jpg,jpeg,png"]` in the hook along with matching `types_or`/`files` filters.
 - **HEIF/HEIC and WebP** files get every analyzer except the JPEG-specific ones, but only where libheif and libwebp are installed, which GitHub's runners don't have by default. To scan them in the action, install the libraries in an earlier step (`sudo apt-get install -y libheif1 libheif-plugin-libde265 libwebp7` on `ubuntu-24.04`, `brew install libheif webp` on macOS) and add `heic,heif,hif,webp` to `extensions`. Without the libraries, those files are reported as skipped and never fail the check.
+
+### Upgrading to 3.7: JPEG scores change
+
+Before 3.7 a JPEG was scored on its metadata alone; now its pixels count too. So a repository full of JPEGs that passed `--fail-threshold` under 3.6 can start failing, in either direction for any single file: a JPEG whose metadata looked suspicious may score lower now that clean pixels weigh in, and an edited one higher. Before raising the version you pin (`Deipedra34/ForensicLens@v3.7.0` or the hook's `rev:`), run the new version over your images once and look at the scores. To keep the 3.6 behavior for now, add this to the `forensiclens.yaml` the action or hook uses:
+
+```yaml
+decoding:
+  jpegPixels: false   # JPEGs get metadata-only analysis, as in 3.6
+```
+
+PNG files, which 3.6 skipped, are now analyzed too and can fail the check. Leave `png` out of `extensions` (or set the hook's `types_or: [jpeg]`) if you don't want that yet.
 
 ## From another service: the REST API
 
