@@ -11,12 +11,12 @@ swift build
 swift test
 ```
 
-Both should work offline, on macOS or Linux, with no extra setup. The test suite builds its own synthetic images in-memory, so there's nothing to download or configure.
+Both should work offline, on macOS or Linux, with no extra setup. Most tests build their own synthetic images in memory; the JPEG and PNG decoder tests read small fixture files checked in under `Tests/DecoderFixtures`, so there's still nothing to download or configure.
 
 ## Project layout
 
-- `Sources/CStbImage`: the only C code in the project. Nothing outside `ImageDecoding` should ever import it directly.
-- `Sources/ImageDecoding`: the boundary between C and Swift. Exposes `PixelBuffer` and `ImageData`.
+- `Sources/CStbImage` and `Sources/CImageCodecs`: the only C code in the project (BMP/PPM decoding, and loading libheif/libwebp at run time). Nothing outside `ImageDecoding` should ever import them directly.
+- `Sources/ImageDecoding`: every image decoder, and the boundary between C and Swift. Exposes `PixelBuffer` and `ImageData`. The JPEG (`JPEG/`) and PNG (`PNG/`, inflate included) decoders are pure Swift.
 - `Sources/ForensicLens`: the actual forensics library. The `Analyzer` protocol, the three analyzers, scoring, and config.
 - `Sources/BatchProcessing`: directory scanning, per-file fault isolation, and the bounded concurrent runner shared by `batch` and `forensiclens-eval`.
 - `Sources/forensiclens-cli`: the command-line tool.
@@ -28,7 +28,17 @@ Both should work offline, on macOS or Linux, with no extra setup. The test suite
 
 ## Adding a new analyzer
 
-Conform to the `Analyzer` protocol in `Sources/ForensicLens/Analyzer.swift`, add it to `ForensicLensEngine`'s analyzer list, and give it a section in `ForensicLensConfig` if it needs tunable thresholds. Add a matching `<Name>AnalyzerTests.swift` file using the shared fixtures in `Tests/ForensicLensTests/Fixtures.swift` rather than real image files; the whole suite is meant to run without touching disk or the network.
+Conform to the `Analyzer` protocol in `Sources/ForensicLens/Analyzer.swift`, add it to `ForensicLensEngine`'s analyzer list, and give it a section in `ForensicLensConfig` if it needs tunable thresholds. Add a matching `<Name>AnalyzerTests.swift` file using the shared fixtures in `Tests/ForensicLensTests/Fixtures.swift` rather than real image files. Apart from the decoder fixtures, the suite is meant to run without touching disk or the network.
+
+## Changing the JPEG or PNG decoder
+
+The decoders are checked pixel for pixel against reference decoders, through fixtures in `Tests/DecoderFixtures` written by the Python scripts in `scripts/decoder-fixtures`:
+
+- `make_jpeg_fixtures.py` writes the JPEGs and the pixels libjpeg-turbo decodes them to (it needs Pillow built with libjpeg-turbo). `JPEGReferenceTests` allows a difference of 1 per channel.
+- `make_png_fixtures.py` writes the PNGs byte by byte, with their exact pixels. `PNGReferenceTests` requires an exact match, and `check_png_fixtures.py` (run in CI) checks the references against libpng.
+- `make_scene_fixtures.py` writes the clean, cloned and spliced photos `ImageEndToEndTests` runs the whole pipeline on.
+
+The scripts are deterministic, so running one again rewrites the same files. When you add a case, add it to the script and regenerate, rather than adding a file by hand, and add its name to the test's list of required fixtures. A decoder change should keep `JPEGMalformedInputTests` and `PNGMalformedInputTests` passing: damaged input must fail with an error, never crash, hang or allocate more than its header justifies (see `DecodingLimits`). For speed, `forensiclens-benchmark decode <file>` times a single decode, and `scripts/benchmark/decode.sh` measures 12 and 24 MP images.
 
 ## Code style
 
