@@ -94,7 +94,7 @@ public struct PRNUAnalyzer: Analyzer {
         let buffer = try image.requirePixels(for: "PRNU analysis")
 
         let settings = config.prnu
-        let local = localEvidence(buffer, settings: settings)
+        let local = localEvidence(buffer, settings: settings, compressionNote: JPEGCompressionNote.sentence(for: image, traces: "sensor noise"))
         let camera = referenceEvidence(buffer, settings: settings)
 
         let summary = [local.summary, camera?.summary ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
@@ -148,7 +148,9 @@ public struct PRNUAnalyzer: Analyzer {
         let indicators: [Indicator]
     }
 
-    private func localEvidence(_ buffer: PixelBuffer, settings: ForensicLensConfig.PRNUConfig) -> Evidence {
+    /// `compressionNote` (see `JPEGCompressionNote`) is added when no
+    /// measurable noise is found.
+    private func localEvidence(_ buffer: PixelBuffer, settings: ForensicLensConfig.PRNUConfig, compressionNote: String = "") -> Evidence {
         let blockSize = max(Self.minimumBlockSize, settings.blockSize)
         let threshold = min(1, max(0, settings.correlationThreshold))
         let scale = Self.workingScale(width: buffer.width, height: buffer.height, maximumWorkingDimension: settings.maximumWorkingDimension)
@@ -175,7 +177,7 @@ public struct PRNUAnalyzer: Analyzer {
         guard map.aggregateNoiseLevel >= Self.minimumMeasurableNoise else {
             return Evidence(
                 score: 0,
-                summary: "No measurable sensor noise (median residual \(String(format: "%.3f", map.aggregateNoiseLevel)) gray levels), as in a synthetic, flat or heavily denoised image; sensor-noise consistency not assessed (low confidence).\(resolutionNote)",
+                summary: "No measurable sensor noise (median residual \(String(format: "%.3f", map.aggregateNoiseLevel)) gray levels), as in a synthetic, flat or heavily denoised image; sensor-noise consistency not assessed (low confidence).\(compressionNote)\(resolutionNote)",
                 indicators: []
             )
         }

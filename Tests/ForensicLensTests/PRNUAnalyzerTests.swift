@@ -134,6 +134,15 @@ final class PRNUAnalyzerTests: XCTestCase {
         XCTAssertTrue(finding.indicators.isEmpty)
     }
 
+    func testANoiselessJPEGNamesTheQualityItWasSavedAt() throws {
+        let flat = try Fixtures.uniformBuffer(width: size, height: size, channels: 1, value: 128)
+        let finding = try PRNUAnalyzer().analyze(ImageData.load(TestJPEGEncoder.encode(flat, quality: 40)), config: .default)
+        XCTAssertEqual(finding.score, 0)
+        XCTAssertTrue(finding.summary.contains("No measurable sensor noise"), finding.summary)
+        XCTAssertTrue(finding.summary.contains("This JPEG was saved at quality 40"), finding.summary)
+        XCTAssertFalse(try PRNUAnalyzer().analyze(Fixtures.imageData(from: flat), config: .default).summary.contains("This JPEG"))
+    }
+
     func testClippedImageIsNotAssessed() throws {
         let image = try Fixtures.imageData(from: Fixtures.uniformBuffer(width: size, height: size, channels: 1, value: 255))
         let map = try XCTUnwrap(PRNUAnalyzer.consistencyMap(for: XCTUnwrap(image.pixels), settings: .default))
