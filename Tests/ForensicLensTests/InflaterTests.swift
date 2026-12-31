@@ -125,6 +125,79 @@ final class InflaterTests: XCTestCase {
         assertCorrupt(writer.bytes, size: 64 * 1024, Inflater.tooMuchData)
         XCTAssertEqual(try inflate(writer.bytes, size: 1 + 258 * 100_000).output.count, 1 + 258 * 100_000)
     }
+
+    // MARK: - Dynamic Huffman codes
+
+    /// 400 letters a-d from a fixed linear congruential sequence.
+    private var dynamicText: [UInt8] {
+        var x = 7
+        return (0..<400).map { _ in
+            x = (x * 1_103_515_245 + 12345) & 0x7FFF_FFFF
+            return UInt8(0x61 + (x >> 16) & 3)
+        }
+    }
+
+    /// `dynamicText` compressed by zlib at level 9: one dynamic block.
+    private let dynamicStream: [UInt8] = [
+        0x2D, 0x90, 0x01, 0x02, 0x80, 0x30, 0x08, 0x02, 0xDF, 0x0A, 0xF2, 0xFF, 0x37, 0xC4, 0xB1, 0xAA, 0x6D, 0xA9, 0x80, 0x38,
+        0x9D, 0x2E, 0xBE, 0xB3, 0x9D, 0xEE, 0x7D, 0x4F, 0x4A, 0xCE, 0x5A, 0xF6, 0x1A, 0x26, 0x6A, 0xEA, 0xB4, 0xA0, 0xC0, 0x98,
+        0x52, 0x04, 0x5A, 0xEA, 0xD7, 0xFF, 0xEE, 0xAD, 0x77, 0xB5, 0x98, 0x25, 0x5D, 0x59, 0xB0, 0x64, 0x8B, 0x80, 0x27, 0x54,
+        0x83, 0x4E, 0xC0, 0x87, 0x8E, 0x8D, 0x03, 0xEB, 0xE8, 0x59, 0x18, 0x41, 0xAB, 0x7E, 0x7D, 0x1B, 0xBF, 0xD2, 0xEF, 0x00,
+        0x93, 0xAD, 0x99, 0x0C, 0xCD, 0xB5, 0x63, 0x3A, 0xD8, 0x9E, 0x67, 0x10, 0xE5, 0x3E, 0xA1, 0xB9, 0x3C, 0xCE, 0x49, 0xF5,
+        0xF9, 0xE9, 0xFD, 0xE9, 0x78, 0x4C, 0x56, 0x52, 0x8B, 0x23, 0x19, 0xE3, 0x48, 0x83, 0x16, 0xD2, 0x1B, 0x69, 0x36, 0xCD,
+        0xB4, 0xC1, 0xE1, 0x04, 0x98, 0x36, 0x6F, 0xE1, 0x37, 0xF3, 0x7E, 0x1B, 0x44, 0x53, 0x1F, 0x60, 0x3D, 0x48, 0xCF, 0x25,
+        0xB7, 0xF1, 0xE6, 0xF1, 0x7F, 0x97, 0xB7, 0x5B, 0x9F, 0x47, 0xAC, 0x95, 0xFA, 0x01,
+    ]
+
+    func testDynamicHuffmanBlockFromZlib() throws {
+        XCTAssertEqual(Array(dynamicText.prefix(5)), Array("acacd".utf8), "the generator matches the one the stream was made from")
+        let result = try inflate(dynamicStream, size: 400)
+        XCTAssertEqual(result.output, dynamicText)
+        XCTAssertEqual(result.end, dynamicStream.count)
+    }
+
+    func testTruncatedDynamicBlockIsReported() {
+        for length in [1, 3, 20, dynamicStream.count - 1] {
+            XCTAssertThrowsError(try inflate(Array(dynamicStream.prefix(length)), size: 400), "\(length) bytes")
+        }
+    }
+
+    /// A dynamic block header with the default counts (257 literal/length
+    /// codes, 1 distance code, 4 code length codes), the given lengths for
+    /// code length symbols 16, 17, 18 and 0, then `body`.
+    private func dynamicBlock(codeLengths: [Int], body: (inout DeflateBitWriter) -> Void) -> [UInt8] {
+        var writer = DeflateBitWriter()
+        writer.write(1, bits: 1)
+        writer.write(2, bits: 2)
+        writer.write(0, bits: 5)
+        writer.write(0, bits: 5)
+        writer.write(0, bits: 4)
+        for length in codeLengths { writer.write(length, bits: 3) }
+        body(&writer)
+        return writer.bytes
+    }
+
+    func testBadDynamicHeadersAreCorrupt() {
+        assertCorrupt(dynamicBlock(codeLengths: [1, 1, 1, 1]) { _ in }, size: 1, "over-subscribed Huffman code")
+        assertCorrupt(dynamicBlock(codeLengths: [1, 0, 0, 0]) { _ in }, size: 1, "incomplete Huffman code")
+        // Symbol 0 is code 0 and symbol 16 (repeat the previous length) code 1.
+        assertCorrupt(dynamicBlock(codeLengths: [1, 0, 0, 1]) { $0.writeCode(1, length: 1) }, size: 1,
+                      "a repeated code length with nothing before it")
+        // Symbol 0 is code 0 and symbol 18 (11-138 zeros) code 1: 138 + 120
+        // zeros leave every literal/length code, end of block included, unused.
+        assertCorrupt(dynamicBlock(codeLengths: [0, 0, 1, 1]) {
+            $0.writeCode(1, length: 1)
+            $0.write(127, bits: 7)
+            $0.writeCode(1, length: 1)
+            $0.write(109, bits: 7)
+        }, size: 1, "no end-of-block code")
+        assertCorrupt(dynamicBlock(codeLengths: [0, 0, 1, 1]) {
+            $0.writeCode(1, length: 1)
+            $0.write(127, bits: 7)
+            $0.writeCode(1, length: 1)
+            $0.write(127, bits: 7)
+        }, size: 1, "code lengths overrun their count")
+    }
 }
 
 /// Writes a DEFLATE bit stream by hand, for streams zlib wouldn't produce.

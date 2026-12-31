@@ -37,7 +37,8 @@ struct Inflater {
             case 1:
                 try inflateBlock(&reader, literals: fixedLiterals, distances: fixedDistances, into: output, produced: &produced)
             case 2:
-                throw PNGDecodingError.unsupported("deflate blocks with dynamic Huffman codes")
+                let (literals, distances) = try readDynamicTables(&reader)
+                try inflateBlock(&reader, literals: literals, distances: distances, into: output, produced: &produced)
             default:
                 throw PNGDecodingError.corrupt("invalid deflate block type")
             }
@@ -108,6 +109,49 @@ struct Inflater {
                 from += 1
             }
         }
+    }
+
+    /// The order code length code lengths are stored in (RFC 1951 3.2.7).
+    private static let codeLengthOrder = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+
+    /// Reads a dynamic block's header: its literal/length and distance codes,
+    /// themselves Huffman-coded with a code length code.
+    private static func readDynamicTables(_ reader: inout BitReader) throws -> (InflateHuffmanTable, InflateHuffmanTable) {
+        let literalCount = try reader.bits(5) + 257
+        let distanceCount = try reader.bits(5) + 1
+        let codeLengthCount = try reader.bits(4) + 4
+        guard literalCount <= 286, distanceCount <= 30 else { throw PNGDecodingError.corrupt("too many Huffman codes") }
+
+        var codeLengthLengths = [Int](repeating: 0, count: 19)
+        for index in 0..<codeLengthCount {
+            codeLengthLengths[codeLengthOrder[index]] = try reader.bits(3)
+        }
+        let codeLengths = try InflateHuffmanTable(lengths: codeLengthLengths, allowIncomplete: false)
+
+        var lengths: [Int] = []
+        lengths.reserveCapacity(literalCount + distanceCount)
+        while lengths.count < literalCount + distanceCount {
+            let symbol = try reader.decode(codeLengths)
+            switch symbol {
+            case 0..<16:
+                lengths.append(symbol)
+            case 16:
+                guard let previous = lengths.last else { throw PNGDecodingError.corrupt("a repeated code length with nothing before it") }
+                let repeats = try 3 + reader.bits(2)
+                lengths += [Int](repeating: previous, count: repeats)
+            case 17:
+                let zeros = try 3 + reader.bits(3)
+                lengths += [Int](repeating: 0, count: zeros)
+            default:
+                let zeros = try 11 + reader.bits(7)
+                lengths += [Int](repeating: 0, count: zeros)
+            }
+        }
+        guard lengths.count == literalCount + distanceCount else { throw PNGDecodingError.corrupt("code lengths overrun their count") }
+        guard lengths[256] != 0 else { throw PNGDecodingError.corrupt("no end-of-block code") }
+        let literals = try InflateHuffmanTable(lengths: Array(lengths[0..<literalCount]))
+        let distances = try InflateHuffmanTable(lengths: Array(lengths[literalCount...]))
+        return (literals, distances)
     }
 
     // MARK: - Bits
