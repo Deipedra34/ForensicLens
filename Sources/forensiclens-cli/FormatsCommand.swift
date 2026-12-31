@@ -26,6 +26,8 @@ enum FormatsCommand {
         lines.append("HEIF/HEIC and WebP skip the JPEG-specific analyzers (ELA, double compression, JPEG ghost),")
         lines.append("which report \"not applicable\" for them; every other analyzer runs on the decoded pixels.")
         lines.append("Set decoding.jpegPixels: false in the config file to analyze only JPEG metadata, as before 3.7.")
+        lines.append("To check one file -- does it decode, and if not why; a JPEG's coding and quality -- run")
+        lines.append("forensiclens-cli info <image-path>.")
 
         lines.append("")
         lines.append("Video and audio formats (decoded by ffmpeg and ffprobe, run as separate programs):")
