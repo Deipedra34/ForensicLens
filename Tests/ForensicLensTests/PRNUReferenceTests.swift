@@ -172,6 +172,53 @@ final class PRNUReferenceTests: XCTestCase {
         XCTAssertEqual(reference.imageWidth, size)
     }
 
+    /// A PNG of `buffer`, unfiltered: lossless, so the sensor noise survives.
+    private func png(_ buffer: PixelBuffer) -> [UInt8] {
+        let rowBytes = buffer.width * buffer.channels
+        var raw: [UInt8] = []
+        for y in 0..<buffer.height {
+            raw.append(0)
+            raw += buffer.pixels[(y * rowBytes)..<((y + 1) * rowBytes)]
+        }
+        let header = TestPNGEncoder.header(width: buffer.width, height: buffer.height, colorType: buffer.channels == 1 ? 0 : 2)
+        return TestPNGEncoder.file(header: header, raw: raw)
+    }
+
+    func testAFolderOfPNGReferencesMatchesTheSameCamera() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        for (index, buffer) in try captures(sensorSeed: referenceSensorSeed, scenes: 1...5).enumerated() {
+            try Data(png(buffer)).write(to: root.appendingPathComponent("ref-\(index).png"))
+        }
+
+        let reference = try PRNUReferenceFingerprint.load(fromFolder: root.path, maximumWorkingDimension: 2048)
+        XCTAssertEqual(reference.imageCount, 5)
+        // Lossless references give the same fingerprint as the buffers.
+        let (same, other) = try referenceTestCaptures()
+        let fromBuffers = try fingerprint()
+        XCTAssertEqual(reference.verify(same).peakToCorrelationEnergy, fromBuffers.verify(same).peakToCorrelationEnergy)
+        XCTAssertEqual(reference.verify(same).outcome, .match)
+        XCTAssertNotEqual(reference.verify(other).outcome, .match)
+    }
+
+    func testAJPEGThatCantBeDecodedNamesItsVariant() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        for (index, buffer) in try captures(sensorSeed: referenceSensorSeed, scenes: 1...2).enumerated() {
+            try Data(png(buffer)).write(to: root.appendingPathComponent("ref-\(index).png"))
+        }
+        try FileManager.default.copyItem(at: JPEGReferenceTests.directory.appendingPathComponent("unsupported/cmyk.jpg"),
+                                         to: root.appendingPathComponent("print.jpg"))
+
+        XCTAssertThrowsError(try PRNUReferenceFingerprint.load(fromFolder: root.path, maximumWorkingDimension: 2048)) { error in
+            guard case PRNUReferenceError.undecodableImage(let image, let reason)? = error as? PRNUReferenceError else {
+                return XCTFail("expected undecodableImage, got \(error)")
+            }
+            XCTAssertEqual(image, "print.jpg")
+            XCTAssertTrue(reason.contains("CMYK"), reason)
+        }
+    }
+
     func testFolderWithAnUndecodableImageIsAnError() throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

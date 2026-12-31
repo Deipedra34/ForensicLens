@@ -1562,7 +1562,8 @@ For this to mean anything:
 
 - **Use several reference images.** At least 2 are required and **10 or more are recommended**. With fewer, every result says "low confidence" and a mismatch's score is scaled down proportionally. Bright, smooth, in-focus shots (sky, walls) give the cleanest fingerprints.
 - **Use native, unedited captures.** References must be full-resolution, unrotated, uncropped shots straight from the camera, not files that went through ForensicLens's own conversions or any editor. They must all be the same size, or the run stops with an error naming the odd one out. Only images of that same size can be checked; any other size is reported as "skipped", never as a mismatch.
-- **Decodable formats only.** Files in the folder that aren't images are skipped. A JPEG (whose pixels this build can't decode yet) or another undecodable image stops the run with a clear error, rather than silently building a thinner fingerprint than the folder suggests. Convert references to BMP/PPM first, as for CASIA in [Evaluation](#evaluation).
+- **Decodable formats only.** Files in the folder that aren't images are skipped. An image that can't be decoded (a CMYK or 12-bit JPEG, a damaged file, any JPEG with `decoding.jpegPixels: false`, HEIF without libheif) stops the run with an error naming the file and the reason, rather than silently building a thinner fingerprint than the folder suggests.
+- **Prefer lossless references where the camera offers them.** JPEG references work since 3.7, straight from the camera, but JPEG compression smooths away part of the sensor noise, in the references and in the image under test alike, so PCE values come out lower than from raw or PNG captures and a weak match can drop below 60. If a JPEG test image doesn't match a JPEG reference set, treat that as inconclusive rather than as proof of another camera, especially at quality below about 90.
 
 ### Limitations
 
