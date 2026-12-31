@@ -118,8 +118,9 @@ function showError(text) {
 // MARK: - Preview
 
 /**
- * Draws the image onto the canvas. Browsers display BMP and JPEG
- * themselves; PPM/PGM are decoded here. Resolves to `{width, height}`, or
+ * Draws the image onto the canvas. Browsers display JPEG, PNG and BMP
+ * themselves (a JPEG turned upright from its EXIF orientation); PPM/PGM
+ * are decoded here. Resolves to `{width, height}`, or
  * `null` if the image can't be previewed (the report still renders).
  */
 async function renderPreview(bytes) {
@@ -162,6 +163,7 @@ function renderResults({ report, image, analyzers, timings }, preview) {
   const details = [];
   if (image?.format) details.push(image.format.toUpperCase());
   if (image?.width) details.push(`${image.width}×${image.height} px`);
+  if (image && !image.pixelsDecoded && image.pixelDecodingFailure) details.push(`metadata only: ${image.pixelDecodingFailure}`);
   const totalSeconds = Object.values(timings).reduce((sum, value) => sum + value, 0) / 1000;
   details.push(`analyzed in ${totalSeconds.toFixed(1)} s`);
   $("image-details").textContent = details.join(" · ");
@@ -219,6 +221,23 @@ function formatScore(score) {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
+/**
+ * The SVG transform taking a point of a stored `w`×`h` image to where it's
+ * displayed under EXIF `orientation`, or null for 1 (upright as stored).
+ */
+function orientationTransform(orientation, w, h) {
+  switch (orientation) {
+    case 2: return `matrix(-1 0 0 1 ${w} 0)`;
+    case 3: return `matrix(-1 0 0 -1 ${w} ${h})`;
+    case 4: return `matrix(1 0 0 -1 0 ${h})`;
+    case 5: return "matrix(0 1 1 0 0 0)";
+    case 6: return `matrix(0 1 -1 0 ${h} 0)`;
+    case 7: return `matrix(0 -1 -1 0 ${h} ${w})`;
+    case 8: return `matrix(0 -1 1 0 0 ${w})`;
+    default: return null;
+  }
+}
+
 function renderOverlay(report, names, image, preview) {
   const width = image?.width ?? preview?.width;
   const height = image?.height ?? preview?.height;
@@ -235,7 +254,18 @@ function renderOverlay(report, names, image, preview) {
   }
   $("stage").hidden = !preview;
   if (!width || !height) return;
-  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  // Regions are in stored-pixel coordinates; a JPEG is displayed turned
+  // upright from its EXIF orientation, so turn the overlay the same way.
+  const orientation = image?.orientation ?? 1;
+  const turned = orientation >= 5 && orientation <= 8;
+  svg.setAttribute("viewBox", `0 0 ${turned ? height : width} ${turned ? width : height}`);
+  let root = svg;
+  const transform = orientationTransform(orientation, width, height);
+  if (transform) {
+    root = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    root.setAttribute("transform", transform);
+    svg.append(root);
+  }
 
   for (const finding of report.findings) {
     const seen = new Set();
@@ -264,7 +294,7 @@ function renderOverlay(report, names, image, preview) {
       rect.setAttribute("height", region.height);
       layer.append(rect);
     }
-    svg.append(layer);
+    root.append(layer);
 
     const label = document.createElement("label");
     label.className = "toggle";

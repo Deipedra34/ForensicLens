@@ -23,14 +23,20 @@ enum WebAnalysisAPI {
     }
 
     /// What was decoded from the bytes, so the page can scale overlays and
-    /// explain why pixel analyzers didn't run (for example, JPEG pixels
-    /// aren't decoded yet).
+    /// explain why pixel analyzers didn't run (for example, a CMYK JPEG).
     struct ImageInfo: Codable, Equatable {
         let format: String?
         let width: Int?
         let height: Int?
         let channels: Int?
         let pixelsDecoded: Bool
+        /// Why there are no pixels, when there aren't.
+        let pixelDecodingFailure: String?
+        /// A JPEG's EXIF orientation (1...8). The browser shows the photo
+        /// turned upright, while regions are in stored-pixel coordinates,
+        /// so the page turns the overlay to match. `nil` for other formats,
+        /// which the page shows as stored.
+        let orientation: Int?
     }
 
     /// The result of one call. Exactly one of `report` and `error` is set;
@@ -90,7 +96,7 @@ enum WebAnalysisAPI {
         do {
             image = try ImageData.load(bytes)
         } catch ImageDecodingError.badMagicNumber {
-            return Response(error: "Unrecognized image format. Supported: BMP, PPM/PGM (all analyzers), and JPEG (metadata only; JPEG pixel decoding isn't implemented yet).")
+            return Response(error: "Unrecognized image format. Supported: JPEG, PNG, BMP and PPM/PGM.")
         } catch {
             return Response(error: "Could not decode the image: \(error)")
         }
@@ -101,7 +107,9 @@ enum WebAnalysisAPI {
             width: image.pixels?.width,
             height: image.pixels?.height,
             channels: image.pixels?.channels,
-            pixelsDecoded: image.pixels != nil
+            pixelsDecoded: image.pixels != nil,
+            pixelDecodingFailure: image.pixelDecodingFailure,
+            orientation: image.format == .jpeg ? image.exifOrientation : nil
         )
         return Response(report: report, image: info)
     }

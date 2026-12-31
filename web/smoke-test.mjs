@@ -158,15 +158,25 @@ const prnu = finding((await lens.analyze(pnm(256, 256, 1, prnuImage), "prnu")).r
 check(hasRegion(prnu, 128, 64, 64) && regionsOf(prnu).every((r) => r.x === 128 && r.y === 64), "PRNU flags exactly a spliced block with no sensor noise", prnu?.summary);
 
 // Errors must come back as readable JavaScript errors, never a crashed module.
+// JPEG and PNG are decoded in pure Swift, so they work in the browser too.
+const fixture = async (path) => new Uint8Array(await readFile(new URL(`Tests/DecoderFixtures/${path}`, root)));
+const jpeg = await lens.analyze(await fixture("jpeg/color-420-q90.jpg"));
+check(jpeg.image?.format === "jpeg" && jpeg.image.pixelsDecoded && jpeg.image.width === 37 && jpeg.image.height === 29, "decodes a JPEG", JSON.stringify(jpeg.image));
+check(jpeg.report.findings.every((f) => !f.summary.startsWith("Could not run")), "runs every analyzer on a JPEG");
+const png = await lens.analyze(await fixture("png/rgb-16-interlaced.png"));
+check(png.image?.format === "png" && png.image.pixelsDecoded && png.image.width === 19 && png.image.height === 17, "decodes an interlaced 16-bit PNG", JSON.stringify(png.image));
+const cmyk = await lens.analyze(await fixture("jpeg/unsupported/cmyk.jpg"), "metadata");
+check(cmyk.image?.pixelsDecoded === false && /CMYK/.test(cmyk.image.pixelDecodingFailure ?? ""), "analyzes a CMYK JPEG's metadata and says why its pixels weren't decoded", cmyk.image?.pixelDecodingFailure);
+
 await rejects(lens.analyze(new Uint8Array([1, 2, 3, 4])), /Unrecognized image format/, "rejects unrecognized bytes with a clear error");
 await rejects(lens.analyze(new TextEncoder().encode("P6\n100 100\n255\nabc")), /Could not decode the image/, "rejects a truncated PPM with a clear error");
 await rejects(lens.analyze(new Uint8Array()), /No image data/, "rejects empty input");
 await rejects(lens.analyze(copyMove, "nonexistent"), /Unknown analyzer/, "rejects an unknown analyzer");
 await rejects(lens.combine("not findings"), /Could not read the findings/, "rejects malformed findings");
-const jpeg = await lens.analyze(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
-check(jpeg.image.pixelsDecoded === false && finding(jpeg.report, "ela").summary.startsWith("Could not run"), "a JPEG gets metadata analysis only", finding(jpeg.report, "ela").summary);
-const jpegConfidence = jpeg.report.confidence;
-check(jpegConfidence && jpegConfidence.assessedDetectors < jpegConfidence.totalDetectors && jpeg.report.explanation?.caveats?.some((c) => c.includes("couldn't run")), "checks that couldn't run are explained, not counted", `${jpegConfidence?.assessedDetectors} of ${jpegConfidence?.totalDetectors}`);
+const bareJPEG = await lens.analyze(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+check(bareJPEG.image.pixelsDecoded === false && finding(bareJPEG.report, "ela").summary.startsWith("Could not run"), "a JPEG with no image data gets metadata analysis only", finding(bareJPEG.report, "ela").summary);
+const jpegConfidence = bareJPEG.report.confidence;
+check(jpegConfidence && jpegConfidence.assessedDetectors < jpegConfidence.totalDetectors && bareJPEG.report.explanation?.caveats?.some((c) => c.includes("couldn't run")), "checks that couldn't run are explained, not counted", `${jpegConfidence?.assessedDetectors} of ${jpegConfidence?.totalDetectors}`);
 const afterErrors = await lens.analyze(uniform);
 check(afterErrors.report.overallScore === 0, "the module keeps working after errors");
 
