@@ -189,6 +189,36 @@ final class JPEGDecoderTests: XCTestCase {
         }
     }
 
+    /// SOI, then a frame header of the given kind for a 16x16 image.
+    private func frameHeader(marker: UInt8, precision: UInt8 = 8, height: UInt8 = 16, components: Int = 1) -> [UInt8] {
+        var header: [UInt8] = [0xFF, 0xD8, 0xFF, marker, 0x00, UInt8(8 + 3 * components), precision, 0x00, height, 0x00, 0x10, UInt8(components)]
+        for id in 1...components { header += [UInt8(id), 0x11, 0x00] }
+        return header + [0xFF, 0xD9]
+    }
+
+    func testUnsupportedVariantsAreNamed() {
+        let cases: [([UInt8], String)] = [
+            (frameHeader(marker: 0xC3), "lossless JPEG"),
+            (frameHeader(marker: 0xCB), "lossless JPEG"),
+            (frameHeader(marker: 0xC5), "hierarchical JPEG"),
+            (frameHeader(marker: 0xCE), "hierarchical JPEG"),
+            (frameHeader(marker: 0xC9), "arithmetic-coded JPEG"),
+            (frameHeader(marker: 0xCA), "arithmetic-coded JPEG"),
+            (frameHeader(marker: 0xC1, precision: 12), "12-bit samples"),
+            (frameHeader(marker: 0xC0, components: 4), "CMYK or YCCK color (four components)"),
+            (frameHeader(marker: 0xC0, components: 2), "2 color components"),
+            (frameHeader(marker: 0xC0, height: 0), "image height defined after the first scan (DNL marker)"),
+        ]
+        for (jpeg, detail) in cases {
+            XCTAssertThrowsError(try JPEGDecoder.decode(jpeg), detail) { error in
+                XCTAssertEqual(error as? JPEGDecodingError, .unsupported(detail))
+            }
+            XCTAssertThrowsError(try JPEGDecoder.frameInfo(jpeg), detail) { error in
+                XCTAssertEqual(error as? JPEGDecodingError, .unsupported(detail))
+            }
+        }
+    }
+
     func testImageWithoutScanFailsCleanly() {
         XCTAssertThrowsError(try JPEGDecoder.decode([0xFF, 0xD8, 0xFF, 0xD9]))
     }
