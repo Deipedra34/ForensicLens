@@ -112,6 +112,29 @@ final class BatchCommandTests: XCTestCase {
         XCTAssertEqual(json["skippedCount"] as? Int, 1)
     }
 
+    func testAJPEGWhosePixelsCantBeDecodedIsAnalyzedFromItsMetadataAndSaysSo() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cmyk = JPEGReferenceTests.directory.appendingPathComponent("unsupported/cmyk.jpg")
+        try FileManager.default.copyItem(at: cmyk, to: root.appendingPathComponent("print.jpg"))
+        let decodable = JPEGReferenceTests.directory.appendingPathComponent("color-420-q90.jpg")
+        try FileManager.default.copyItem(at: decodable, to: root.appendingPathComponent("photo.jpg"))
+
+        let analyzer = BatchFileAnalyzer(engine: ForensicLensEngine(config: .default))
+        let printJob = analyzer.analyze(filePath: root.appendingPathComponent("print.jpg").path)
+        guard case .analyzed = printJob.outcome else { return XCTFail("a CMYK JPEG should still be analyzed, from its metadata") }
+        XCTAssertTrue(printJob.metadataOnlyReason?.contains("CMYK") == true, printJob.metadataOnlyReason ?? "nil")
+
+        let photo = analyzer.analyze(filePath: root.appendingPathComponent("photo.jpg").path)
+        guard case .analyzed = photo.outcome else { return XCTFail("photo.jpg should be analyzed") }
+        XCTAssertNil(photo.metadataOnlyReason)
+
+        var disabled = ForensicLensConfig.default
+        disabled.decoding.jpegPixels = false
+        let metadataOnly = BatchFileAnalyzer(engine: ForensicLensEngine(config: disabled)).analyze(filePath: root.appendingPathComponent("photo.jpg").path)
+        XCTAssertNotNil(metadataOnly.metadataOnlyReason)
+    }
+
     // MARK: - Report formatting: JSON
 
     func testJSONFormatIsSortedByScoreDescendingWithSkippedFilesLast() throws {

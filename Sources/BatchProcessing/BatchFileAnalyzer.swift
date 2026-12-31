@@ -17,10 +17,17 @@ public struct BatchAnalysisResult: Sendable {
     /// above the report threshold.
     public var htmlReport: BatchHTMLReportOutcome?
 
-    public init(filePath: String, outcome: Outcome, htmlReport: BatchHTMLReportOutcome? = nil) {
+    /// Set when the file was analyzed but its pixels couldn't be decoded
+    /// (a CMYK or 12-bit JPEG, say, or any JPEG with
+    /// `decoding.jpegPixels: false`), so only metadata checks scored it.
+    /// The text is `ImageData.pixelDecodingFailure`.
+    public var metadataOnlyReason: String?
+
+    public init(filePath: String, outcome: Outcome, htmlReport: BatchHTMLReportOutcome? = nil, metadataOnlyReason: String? = nil) {
         self.filePath = filePath
         self.outcome = outcome
         self.htmlReport = htmlReport
+        self.metadataOnlyReason = metadataOnlyReason
     }
 }
 
@@ -67,7 +74,7 @@ public struct BatchFileAnalyzer: Sendable {
         do {
             let image = try ImageData.load([UInt8](data), options: engine.config.imageLoadOptions)
             let report = engine.run(on: image, only: only, tiling: tiling)
-            var result = BatchAnalysisResult(filePath: filePath, outcome: .analyzed(report))
+            var result = BatchAnalysisResult(filePath: filePath, outcome: .analyzed(report), metadataOnlyReason: image.pixelDecodingFailure)
             if let htmlReports, htmlReports.shouldGenerate(for: report) {
                 result.htmlReport = htmlReports.writeReport(report, image: image, sourcePath: filePath)
             }
