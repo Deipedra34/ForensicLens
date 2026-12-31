@@ -52,9 +52,7 @@ public struct AIGeneratedImageAnalyzer: Analyzer {
     public init() {}
 
     public func analyze(_ image: ImageData, config: ForensicLensConfig) throws -> AnalyzerFinding {
-        guard let buffer = image.pixels else {
-            throw AnalyzerError.unsupportedInput("AI-generated image detection requires decoded pixel data, but this image has none.")
-        }
+        let buffer = try image.requirePixels(for: "AI-generated image detection")
         let settings = config.aiGenerated
         let spectral = SpectralArtifactDetector.measure(PRNUPlane.luminance(of: buffer))
         let presence = PRNUGlobalPresence.assess(buffer, settings: config.prnu)

@@ -90,7 +90,9 @@ public struct PluginAnalyzer: WholeImageAnalyzer {
 
     public func analyze(_ image: ImageData, config: ForensicLensConfig) throws -> AnalyzerFinding {
         guard let pixels = image.pixels else {
-            return .clean(analyzerID: identifier, summary: "\(detector.wording.name) needs decoded pixels, which this file doesn't have; not applicable.")
+            // Say why, when the file's pixels couldn't be decoded (an unsupported JPEG variant, say).
+            let reason = image.pixelDecodingFailure.map { " " + $0 } ?? ""
+            return .clean(analyzerID: identifier, summary: "\(detector.wording.name) needs decoded pixels, which this file doesn't have; not applicable.\(reason)")
         }
         var metadata: [String: String] = [:]
         if let format = image.format {

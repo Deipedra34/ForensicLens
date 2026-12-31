@@ -91,9 +91,7 @@ public struct PRNUAnalyzer: Analyzer {
     }
 
     public func analyze(_ image: ImageData, config: ForensicLensConfig) throws -> AnalyzerFinding {
-        guard let buffer = image.pixels else {
-            throw AnalyzerError.unsupportedInput("PRNU analysis requires decoded pixel data, but this image has none.")
-        }
+        let buffer = try image.requirePixels(for: "PRNU analysis")
 
         let settings = config.prnu
         let local = localEvidence(buffer, settings: settings)

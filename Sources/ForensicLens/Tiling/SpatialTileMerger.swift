@@ -22,9 +22,7 @@ enum SpatialTileMerger {
     ///     way per tile as they would on the whole file.
     ///   - tiles: The tile grid to run over, from `TilePlan.build`.
     static func run(_ analyzer: any Analyzer, image: ImageData, tiles: [Tile], config: ForensicLensConfig) throws -> AnalyzerFinding {
-        guard let fullBuffer = image.pixels else {
-            throw AnalyzerError.unsupportedInput("\(analyzer.displayName) requires decoded pixel data, but this image has none.")
-        }
+        let fullBuffer = try image.requirePixels(for: analyzer.displayName)
         guard !tiles.isEmpty else {
             return try analyzer.analyze(image, config: config)
         }

@@ -82,9 +82,7 @@ public struct DoubleCompressionAnalyzer: Analyzer {
             )
         }
 
-        guard let buffer = image.pixels else {
-            throw AnalyzerError.unsupportedInput("Double-compression analysis requires decoded pixel data, but this image has none (its format's pixel decoder is a documented stub -- see ImageDecoder).")
-        }
+        let buffer = try image.requirePixels(for: "Double-compression analysis")
 
         let settings = config.doubleCompression
         let row = max(0, min(Self.blockSize - 1, settings.acCoefficientRow))

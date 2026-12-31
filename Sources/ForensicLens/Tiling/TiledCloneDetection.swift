@@ -57,9 +57,7 @@ import ImageDecoding
 /// can differ slightly between a tiled and an untiled run.
 enum TiledCloneDetection {
     static func run(image: ImageData, config: ForensicLensConfig) throws -> AnalyzerFinding {
-        guard let fullBuffer = image.pixels else {
-            throw AnalyzerError.unsupportedInput("Clone detection requires decoded pixel data, but this image has none.")
-        }
+        let fullBuffer = try image.requirePixels(for: "Clone detection")
 
         let settings = config.cloneDetection
         let blockSize = max(4, settings.blockSize)

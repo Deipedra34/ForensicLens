@@ -66,9 +66,7 @@ public struct CloneDetectionAnalyzer: Analyzer {
     public init() {}
 
     public func analyze(_ image: ImageData, config: ForensicLensConfig) throws -> AnalyzerFinding {
-        guard let buffer = image.pixels else {
-            throw AnalyzerError.unsupportedInput("Clone detection requires decoded pixel data, but this image has none.")
-        }
+        let buffer = try image.requirePixels(for: "Clone detection")
 
         let settings = config.cloneDetection
         let blockSize = max(4, settings.blockSize)

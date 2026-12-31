@@ -93,9 +93,7 @@ public struct NoiseLevelAnalyzer: Analyzer {
     }
 
     public func analyze(_ image: ImageData, config: ForensicLensConfig) throws -> AnalyzerFinding {
-        guard let buffer = image.pixels else {
-            throw AnalyzerError.unsupportedInput("Noise-level analysis requires decoded pixel data, but this image has none.")
-        }
+        let buffer = try image.requirePixels(for: "Noise-level analysis")
 
         let settings = config.noiseLevel
         let blockSize = Self.effectiveBlockSize(settings.blockSize)
