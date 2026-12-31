@@ -127,6 +127,8 @@ final class JPEGFrameDecoder {
         case dcFirst
         /// One more bit of the DC coefficient.
         case dcRefine
+        /// The high bits of a band of AC coefficients.
+        case acFirst
         /// AC coefficients, which an eighth-scale decode never uses.
         case skipped
     }
@@ -150,8 +152,9 @@ final class JPEGFrameDecoder {
               scan.approximationHigh == 0 || scan.approximationHigh == scan.approximationLow + 1
         else { throw JPEGDecodingError.corrupt("bad successive approximation") }
         if scan.spectralStart > 0 {
-            guard scale == .eighth else { throw JPEGDecodingError.unsupported("progressive AC scans") }
-            return .skipped
+            if scale == .eighth { return .skipped }
+            guard scan.approximationHigh == 0 else { throw JPEGDecodingError.unsupported("progressive AC refinement scans") }
+            return .acFirst
         }
         return scan.approximationHigh == 0 ? .dcFirst : .dcRefine
     }
@@ -192,7 +195,7 @@ final class JPEGFrameDecoder {
                 quantTables[index] = latched
             }
             let usesDC = pass == .sequential || pass == .dcFirst
-            let usesAC = pass == .sequential
+            let usesAC = pass == .sequential || pass == .acFirst
             let dc = usesDC ? tables.dcTables[member.dcTable] : nil
             let ac = usesAC ? tables.acTables[member.acTable] : nil
             guard dc != nil || !usesDC, ac != nil || !usesAC else { throw JPEGDecodingError.corrupt("missing Huffman table") }
@@ -218,11 +221,14 @@ final class JPEGFrameDecoder {
         let scratch: UnsafeMutablePointer<Int16> = Self.zeroed(64)
         defer { scratch.deallocate() }
         var predictors = [Int](repeating: 0, count: targets.count)
+        // Blocks left in an end-of-band run (progressive AC scans).
+        var endOfBandRun = 0
 
         for mcu in 0..<mcuCount {
             if restartInterval > 0, mcu > 0, mcu % restartInterval == 0 {
                 try reader.consumeRestartMarker()
                 for k in predictors.indices { predictors[k] = 0 }
+                endOfBandRun = 0
             }
             let column = mcu % blocksAcross
             let row = mcu / blocksAcross
@@ -232,12 +238,13 @@ final class JPEGFrameDecoder {
                     for y in 0..<target.vertical {
                         for x in 0..<target.horizontal {
                             try decodeBlock(pass, &reader, target, column: column * target.horizontal + x, row: row * target.vertical + y,
-                                            predictor: &predictors[k], scratch: scratch, scan: scan)
+                                            predictor: &predictors[k], endOfBandRun: &endOfBandRun, scratch: scratch, scan: scan)
                         }
                     }
                 }
             } else {
-                try decodeBlock(pass, &reader, targets[0], column: column, row: row, predictor: &predictors[0], scratch: scratch, scan: scan)
+                try decodeBlock(pass, &reader, targets[0], column: column, row: row, predictor: &predictors[0],
+                                endOfBandRun: &endOfBandRun, scratch: scratch, scan: scan)
             }
             // Huffman decoding reads ahead into zero padding; consuming
             // any of it means the scan was cut short.
@@ -250,21 +257,58 @@ final class JPEGFrameDecoder {
 
     @inline(__always)
     private func decodeBlock(_ pass: Pass, _ reader: inout JPEGBitReader, _ target: BlockTarget, column: Int, row: Int,
-                             predictor: inout Int, scratch: UnsafeMutablePointer<Int16>, scan: JPEGDecoder.Scan) throws {
+                             predictor: inout Int, endOfBandRun: inout Int, scratch: UnsafeMutablePointer<Int16>,
+                             scan: JPEGDecoder.Scan) throws {
         switch pass {
         case .sequential:
             try sequentialBlock(&reader, target, column: column, row: row, predictor: &predictor, scratch: scratch)
         case .skipped:
             return
-        case .dcFirst, .dcRefine:
+        case .dcFirst, .dcRefine, .acFirst:
             // Progressive frames always buffer every component.
             guard let buffer = target.coefficients else { return }
             let block = buffer + (row * target.blocksPerLine + column) * 64
-            if pass == .dcFirst {
+            switch pass {
+            case .dcFirst:
                 try dcFirstBlock(&reader, target, predictor: &predictor, shift: scan.approximationLow, block: block)
-            } else if reader.bit() != 0 {
-                block[0] |= Int16(truncatingIfNeeded: 1 << scan.approximationLow)
+            case .dcRefine:
+                if reader.bit() != 0 { block[0] |= Int16(truncatingIfNeeded: 1 << scan.approximationLow) }
+            default:
+                try acFirstBlock(&reader, target, scan: scan, endOfBandRun: &endOfBandRun, block: block)
             }
+        }
+    }
+
+    /// The high bits of a block's AC coefficients in the scan's band. An
+    /// end-of-band code covers this block and, through its run length,
+    /// the next ones too, which then have nothing coded at all.
+    @inline(__always)
+    private func acFirstBlock(_ reader: inout JPEGBitReader, _ target: BlockTarget, scan: JPEGDecoder.Scan, endOfBandRun: inout Int,
+                              block: UnsafeMutablePointer<Int16>) throws {
+        if endOfBandRun > 0 {
+            endOfBandRun -= 1
+            return
+        }
+        guard let ac = target.ac else { throw JPEGDecodingError.corrupt("missing Huffman table") }
+        let end = scan.spectralEnd
+        let shift = scan.approximationLow
+        var k = scan.spectralStart
+        while k <= end {
+            let symbol = try reader.decode(ac)
+            let run = symbol >> 4
+            let size = symbol & 0x0F
+            if size == 0 {
+                if run < 15 {
+                    endOfBandRun = (1 << run) - 1 + reader.bits(run)
+                    break
+                }
+                k += 16
+                continue
+            }
+            k += run
+            guard k <= end else { throw JPEGDecodingError.corrupt("AC coefficients past the end of the band") }
+            block[JPEGDecoder.zigzag[k]] = Int16(truncatingIfNeeded: reader.receiveExtend(size) * (1 << shift))
+            k += 1
         }
     }
 

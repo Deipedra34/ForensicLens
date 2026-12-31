@@ -29,7 +29,7 @@ public enum JPEGDecodingError: Error, Equatable, CustomStringConvertible {
 /// samples, Huffman coding, one (grayscale) or three (YCbCr, or RGB per an
 /// Adobe marker) components, any chroma subsampling, restart markers, and
 /// components spread over several scans. Progressive frames (SOF2) are read
-/// as far as their DC scans; their AC scans, and lossless, hierarchical and
+/// except for AC refinement scans; those, and lossless, hierarchical and
 /// arithmetic-coded JPEGs, 12-bit samples and CMYK, throw `.unsupported`.
 /// Anything malformed or cut short throws, rather than returning a
 /// half-decoded image that would look like real content. The inverse DCT,
