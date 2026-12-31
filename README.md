@@ -1834,24 +1834,43 @@ ForensicLens identifies a file's format from its contents (magic numbers and con
 
 | Format | Extensions | Pixels decoded by | EXIF read from | Analyzers |
 |---|---|---|---|---|
-| BMP | `.bmp` | Built in (`CStbImage`) | (none) | All pixel analyzers |
-| PPM / PGM (binary) | `.ppm`, `.pgm` | Built in (`CStbImage`) | (none) | All pixel analyzers |
-| JPEG | `.jpg`, `.jpeg` | Not yet: metadata only | `APP1` segment | EXIF metadata, EXIF thumbnail |
+| JPEG | `.jpg`, `.jpeg` | Built in, pure Swift (`JPEGDecoder`) | `APP1` segment | Every analyzer |
+| PNG | `.png` | Built in, pure Swift (`PNGDecoder`, inflate included) | `eXIf` chunk | Every analyzer |
+| BMP | `.bmp` | Built in (`CStbImage`) | (none) | Every pixel analyzer |
+| PPM / PGM (binary) | `.ppm`, `.pgm` | Built in (`CStbImage`) | (none) | Every pixel analyzer |
 | HEIF / HEIC | `.heic`, `.heif`, `.hif` | libheif, loaded at run time | `Exif` item | Every analyzer except the JPEG-specific ones |
 | WebP (lossy and lossless) | `.webp` | libwebp, loaded at run time | `EXIF` chunk | Every analyzer except the JPEG-specific ones |
 
 Video and audio files are recognized the same way, from their contents first, and go to video or audio analysis instead: MP4, MOV, MKV, WebM, AVI, MPEG-TS, MPEG-PS, and FLV videos; WAV, AIFF, MP3, AAC, M4A, FLAC, and Ogg audio. See [Video Forensics](#video-forensics) and [Audio Forensics](#audio-forensics). `forensiclens-cli formats` lists all of them and whether the libraries and tools each needs were found.
 
-PNG, TIFF, AVIF, and other formats aren't supported: they fail with an "unrecognized image format" error, and `batch` skips them with that reason. HEIF/HEIC and WebP decode to the same 8-bit RGB `PixelBuffer` every other format produces, so the analyzers don't know or care where the pixels came from. A HEIC is decoded as it's meant to be displayed (rotation and mirroring applied), images with more than 8 bits per channel are reduced to 8, and alpha is dropped. Only the primary image of a HEIF file is analyzed. Animated WebP is rejected with a clear error.
+TIFF, AVIF, GIF, and other formats aren't supported: they fail with an "unrecognized image format" error, and `batch` skips them with that reason. Every format decodes to the same 8-bit `PixelBuffer` (RGB, or one channel for grayscale), so the analyzers don't know or care where the pixels came from. A HEIC is decoded as it's meant to be displayed (rotation and mirroring applied), images with more than 8 bits per channel are reduced to 8, and alpha is dropped. Only the primary image of a HEIF file is analyzed. Animated WebP is rejected with a clear error.
+
+### JPEG
+
+JPEG pixels are decoded in pure Swift, with no codec library: baseline and extended sequential (SOF0/SOF1), multi-scan sequential, and progressive JPEG (SOF2, spectral selection and successive approximation); grayscale, YCbCr, and RGB (per an Adobe `APP14` marker or `R`/`G`/`B` component IDs); every common chroma subsampling (4:4:4, 4:2:2, 4:2:0, 4:4:0, 4:1:1, and other integral factors); and restart markers. The inverse DCT, chroma upsampling, and color conversion follow libjpeg-turbo's defaults (islow IDCT, "fancy" upsampling).
+
+These variants aren't decoded: CMYK and YCCK (four components), 12-bit samples, lossless, hierarchical, and arithmetic-coded JPEG. Such a file still loads: its EXIF metadata and thumbnail are analyzed as usual, and every pixel analyzer reports that it couldn't run, with the reason ("Unsupported image format variant: JPEG with CMYK or YCCK color (four components)"). A damaged or truncated JPEG is treated the same way.
+
+### PNG
+
+PNG is decoded in pure Swift too, inflate included: every color type (grayscale, RGB, palette, grayscale with alpha, RGBA), every bit depth the format allows (1, 2, 4, 8, and 16), all five row filters, and Adam7 interlacing. Chunk CRCs and the zlib stream's Adler-32 checksum are verified; a critical chunk with a bad CRC is an error, an ancillary one is skipped, as libpng does. 16-bit samples keep their high byte, palette images expand to RGB, and alpha (including `tRNS` transparency) is dropped, leaving the stored colors, as with HEIF and WebP. EXIF is read from the `eXIf` chunk. A PNG whose pixels can't be decoded is an error (and `batch` skips it), since unlike a JPEG it has no metadata worth analyzing on its own.
+
+### Orientation
+
+Pixels are always analyzed in stored orientation, so every region a report gives is in stored-pixel coordinates, whatever the EXIF `Orientation` tag says. The tag matters only where regions are drawn over the image for a person: the HTML report and the web demo show a JPEG upright, as browsers do, and turn the overlay boxes to match. PNG and WebP are shown as stored, since browsers differ on honoring their orientation tag. (HEIC is the exception the other way: libheif applies its rotation and mirroring while decoding, as noted above.)
+
+### Safety limits
+
+Both decoders check sizes before allocating: an image over 2^27 pixels (about 134 megapixels) is refused from its header; a PNG may not inflate to more than 512 MiB, and its compressed data must inflate to exactly the size its header implies, so a decompression bomb stops at that size; a JPEG may have at most 100 scans; and a file whose data is too short to describe the image it claims (deflate can't expand data more than 1032-fold, and every JPEG block costs at least one bit) is refused before anything that size is allocated. Truncated or corrupt input returns an error, never a crash, a hang, or a partially decoded image; the test suite checks this by truncating fixtures at every offset, corrupting every byte, and decoding a thousand randomly damaged files.
 
 ### Format-agnostic and JPEG-specific detectors
 
 - **Format-agnostic: copy-move (clone) detection, PRNU sensor noise, CFA demosaicing (RGB only), noise-level consistency, EXIF metadata, and EXIF thumbnail consistency.** These run on the decoded pixels or on the EXIF block, whatever the container. EXIF from HEIF and WebP goes through the same reader as JPEG's `APP1` segment (`ContainerMetadata` only finds the block), so every metadata check and the thumbnail check work the same way on all three.
-- **JPEG-specific: Error Level Analysis, JPEG ghost detection, and double JPEG compression detection.** All three model JPEG's 8x8 DCT quantization. HEIC uses HEVC and lossy WebP uses VP8, with different block sizes and transforms and in-loop deblocking, and lossless WebP isn't lossy at all. On those formats they would measure codec artifacts rather than edits, so they report **"not applicable"** with a score of 0 and the reason in the summary. BMP and PPM/PGM still get them, because such a file is often a decoded JPEG and keeps its compression history.
+- **JPEG-specific: Error Level Analysis, JPEG ghost detection, and double JPEG compression detection.** All three model JPEG's 8x8 DCT quantization. HEIC uses HEVC and lossy WebP uses VP8, with different block sizes and transforms and in-loop deblocking, and lossless WebP isn't lossy at all. On those formats they would measure codec artifacts rather than edits, so they report **"not applicable"** with a score of 0 and the reason in the summary. PNG, BMP, and PPM/PGM still get them, because such a file is often a decoded JPEG and keeps its compression history.
 
 A few format-specific notes:
 
-- **Lossy compression weakens the finest traces.** Re-encoding with HEVC or VP8 (and chroma subsampling) wipes out much of the sensor noise and Bayer interpolation pattern that PRNU and CFA analysis read, so on a typical phone HEIC those two are more likely to report "not assessed" than on lossless input. Clone detection, the EXIF checks, and the thumbnail check hold up much better. The end-to-end tests check clone, PRNU, CFA, and thumbnail detection on bit-exact lossless WebP, and clone, PRNU, and thumbnail detection on lossless HEIC.
+- **Lossy compression weakens the finest traces.** JPEG's quantization, and re-encoding with HEVC or VP8 (all with chroma subsampling), wipe out much of the sensor noise and Bayer interpolation pattern that PRNU and CFA analysis read, so on a typical JPEG or phone HEIC those two are more likely to report "not assessed", or miss an edit, than on lossless input; the more strongly compressed the file, the more so. Clone detection, the EXIF checks, and the thumbnail check hold up much better. The end-to-end tests check clone, PRNU, CFA, and thumbnail detection on bit-exact lossless WebP, and clone, PRNU, and thumbnail detection on lossless HEIC.
 - **HEIF thumbnails.** The thumbnail check reads the JPEG thumbnail in EXIF IFD1. Many HEIC files, iPhone captures among them, store their thumbnail as a separate HEVC image instead, which this check doesn't read, so it's often "not applicable" for them.
 - **Missing EXIF.** A HEIF file without EXIF is treated like a JPEG without it (flagged only with `metadata.flagMissingExif`). A WebP without EXIF never is: most WebP files are web exports whose encoder never wrote any.
 
@@ -1878,7 +1897,7 @@ It lists every format and either the library it loaded (for example `decoded by 
 
 Library users can check the same thing with `CodecLibrary.libheif.status` / `CodecLibrary.libwebp.status`. A new format plugs in behind the `PixelDecoder` protocol, with one decoder per file under `Sources/ImageDecoding/Decoders/`, without touching the analyzers.
 
-**About JPEG pixels.** Decoding of the package's own formats lives in `CStbImage` (C) behind the `ImageDecoding` module and covers uncompressed BMP and binary PPM/PGM. That's enough to build every test fixture in-process without shipping binary test assets. JPEG *files* are recognized by magic number (so metadata analysis works on them), but `ImageData.load` doesn't decode JPEG pixels: `cstbi_decode_jpeg_baseline` is a documented stub. The pure-Swift `JPEGDecoder` in the same module is used only by the EXIF thumbnail check for now; see that section for why. ELA, clone detection, and double compression detection require decoded pixels, so they'll throw `AnalyzerError.unsupportedInput` on a JPEG until a real decoder gets dropped in behind that one seam.
+**Where decoding lives.** BMP and binary PPM/PGM are decoded by `CStbImage` (C), JPEG and PNG by `JPEGDecoder` and `PNGDecoder` (Swift), all behind the `ImageDecoding` module, so JPEG and PNG work on every platform the package builds for, WebAssembly included. Library users can call `JPEGDecoder` and `PNGDecoder` directly, or go through `ImageData.load`, which picks the decoder from the file's contents.
 
 ## Benchmarking
 
