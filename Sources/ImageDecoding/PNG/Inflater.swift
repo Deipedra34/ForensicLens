@@ -34,8 +34,10 @@ struct Inflater {
             switch try reader.bits(2) {
             case 0:
                 try copyStoredBlock(&reader, into: output, produced: &produced)
-            case 1, 2:
-                throw PNGDecodingError.unsupported("deflate blocks with Huffman codes")
+            case 1:
+                try inflateBlock(&reader, literals: fixedLiterals, distances: fixedDistances, into: output, produced: &produced)
+            case 2:
+                throw PNGDecodingError.unsupported("deflate blocks with dynamic Huffman codes")
             default:
                 throw PNGDecodingError.corrupt("invalid deflate block type")
             }
@@ -56,6 +58,57 @@ struct Inflater {
     }
 
     static let tooMuchData = "the image data inflates to more than the image holds"
+
+    // MARK: - Huffman blocks
+
+    private static let lengthBases: [Int] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+    private static let lengthExtraBits: [Int] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+    private static let distanceBases: [Int] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+                                               2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
+    private static let distanceExtraBits: [Int] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
+
+    /// The fixed codes of block type 1 (RFC 1951 3.2.6). Built from valid
+    /// lengths, so they can't fail. The distance code has 32 five-bit codes,
+    /// two of them (30 and 31) invalid in a stream, as in zlib.
+    private static let fixedLiterals = try! InflateHuffmanTable(lengths: [Int](repeating: 8, count: 144) + [Int](repeating: 9, count: 112)
+        + [Int](repeating: 7, count: 24) + [Int](repeating: 8, count: 8))
+    private static let fixedDistances = try! InflateHuffmanTable(lengths: [Int](repeating: 5, count: 32))
+
+    private static func inflateBlock(_ reader: inout BitReader, literals: InflateHuffmanTable, distances: InflateHuffmanTable,
+                                     into output: UnsafeMutableBufferPointer<UInt8>, produced: inout Int) throws {
+        guard let base = output.baseAddress else {
+            // Nothing may be written: the only valid content is an
+            // immediate end-of-block code.
+            guard try reader.decode(literals) == 256 else { throw PNGDecodingError.corrupt(tooMuchData) }
+            return
+        }
+        let capacity = output.count
+        while true {
+            let symbol = try reader.decode(literals)
+            if symbol < 256 {
+                guard produced < capacity else { throw PNGDecodingError.corrupt(tooMuchData) }
+                base[produced] = UInt8(truncatingIfNeeded: symbol)
+                produced += 1
+                continue
+            }
+            if symbol == 256 { return }
+            let lengthCode = symbol - 257
+            guard lengthCode < 29 else { throw PNGDecodingError.corrupt("invalid length code") }
+            let length = try lengthBases[lengthCode] + reader.bits(lengthExtraBits[lengthCode])
+            let distanceCode = try reader.decode(distances)
+            guard distanceCode < 30 else { throw PNGDecodingError.corrupt("invalid distance code") }
+            let distance = try distanceBases[distanceCode] + reader.bits(distanceExtraBits[distanceCode])
+            guard distance <= produced else { throw PNGDecodingError.corrupt("a back-reference reaches before the start of the data") }
+            guard length <= capacity - produced else { throw PNGDecodingError.corrupt(tooMuchData) }
+            // Byte by byte: the source may overlap what's being written.
+            var from = produced - distance
+            for _ in 0..<length {
+                base[produced] = base[from]
+                produced += 1
+                from += 1
+            }
+        }
+    }
 
     // MARK: - Bits
 
@@ -123,5 +176,107 @@ struct Inflater {
             }
             position += length
         }
+
+        /// Decodes one Huffman-coded symbol.
+        @inline(__always)
+        mutating func decode(_ table: InflateHuffmanTable) throws -> Int {
+            if count < InflateHuffmanTable.fastBits { refill() }
+            let entry = Int(table.fast[Int(truncatingIfNeeded: buffer) & (InflateHuffmanTable.fastSize - 1)])
+            let length = entry & 0x0F
+            if entry != 0 && length <= count {
+                buffer >>= UInt64(length)
+                count -= length
+                return entry >> 4
+            }
+            return try decodeSlowly(table)
+        }
+
+        /// Decodes a code bit by bit (longer than the fast table covers, or
+        /// near the end of the data), walking the canonical code.
+        private mutating func decodeSlowly(_ table: InflateHuffmanTable) throws -> Int {
+            var code = 0
+            var first = 0
+            var index = 0
+            for length in 1...15 {
+                code |= try bits(1)
+                let count = table.counts[length]
+                if code - first < count {
+                    return table.symbols[index + code - first]
+                }
+                index += count
+                first = (first + count) << 1
+                code <<= 1
+            }
+            throw PNGDecodingError.corrupt("invalid Huffman code")
+        }
+    }
+}
+
+/// A canonical Huffman code for inflating, from its code lengths.
+struct InflateHuffmanTable {
+    static let fastBits = 9
+    static let fastSize = 1 << fastBits
+
+    /// Indexed by the next `fastBits` input bits: `symbol << 4 | length` for
+    /// codes up to `fastBits` long, 0 for anything longer.
+    let fast: [UInt16]
+    /// Codes per length (index 1...15), and the symbols in code order.
+    let counts: [Int]
+    let symbols: [Int]
+
+    /// Builds the code. An over-subscribed set of lengths is always
+    /// corrupt; an incomplete one is accepted only where zlib accepts it,
+    /// for a code with a single one-bit symbol (or none), unless
+    /// `allowIncomplete` is false.
+    init(lengths: [Int], allowIncomplete: Bool = true) throws {
+        var counts = [Int](repeating: 0, count: 16)
+        for length in lengths {
+            guard (0...15).contains(length) else { throw PNGDecodingError.corrupt("bad Huffman code length") }
+            counts[length] += 1
+        }
+        counts[0] = 0
+        var left = 1
+        for length in 1...15 {
+            left = (left << 1) - counts[length]
+            guard left >= 0 else { throw PNGDecodingError.corrupt("over-subscribed Huffman code") }
+        }
+        let longest = (1...15).last { counts[$0] > 0 } ?? 0
+        if left > 0 && (!allowIncomplete || longest > 1) {
+            throw PNGDecodingError.corrupt("incomplete Huffman code")
+        }
+
+        // Symbols sorted by code: by length, then by symbol value.
+        var offsets = [Int](repeating: 0, count: 16)
+        for length in 1..<15 { offsets[length + 1] = offsets[length] + counts[length] }
+        var symbols = [Int](repeating: 0, count: offsets[15] + counts[15])
+        var nextCode = [Int](repeating: 0, count: 16)
+        var code = 0
+        for length in 1...15 {
+            code = (code + counts[length - 1]) << 1
+            nextCode[length] = code
+        }
+        var fast = [UInt16](repeating: 0, count: Self.fastSize)
+        for (symbol, length) in lengths.enumerated() where length > 0 {
+            symbols[offsets[length]] = symbol
+            offsets[length] += 1
+            let code = nextCode[length]
+            nextCode[length] += 1
+            guard length <= Self.fastBits else { continue }
+            // DEFLATE sends codes most significant bit first, into a stream
+            // read least significant bit first: index by the reversed code.
+            var reversed = 0
+            for bit in 0..<length where code & (1 << bit) != 0 {
+                reversed |= 1 << (length - 1 - bit)
+            }
+            let entry = UInt16(symbol << 4 | length)
+            var index = reversed
+            while index < Self.fastSize {
+                fast[index] = entry
+                index += 1 << length
+            }
+        }
+        self.fast = fast
+        self.counts = counts
+        self.symbols = symbols
     }
 }
