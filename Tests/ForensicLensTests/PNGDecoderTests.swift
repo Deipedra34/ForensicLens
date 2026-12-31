@@ -206,6 +206,54 @@ final class PNGDecoderTests: XCTestCase {
         }
     }
 
+    /// Adam7's passes, as the specification tabulates them: first column,
+    /// first row, column step, row step.
+    private let adam7 = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
+
+    /// The raw image data of an interlaced image whose sample `c` at
+    /// (`x`, `y`) is `sample(x, y, c)`: each non-empty pass's rows,
+    /// unfiltered, one after the other.
+    private func interlacedData(width: Int, height: Int, depth: Int, samplesPerPixel: Int, _ sample: (Int, Int, Int) -> Int) -> [UInt8] {
+        var raw: [UInt8] = []
+        for (x0, y0, stepX, stepY) in adam7 {
+            let columns = Array(stride(from: x0, to: width, by: stepX))
+            guard !columns.isEmpty else { continue }
+            for y in stride(from: y0, to: height, by: stepY) {
+                raw += [0] + pack(columns.flatMap { x in (0..<samplesPerPixel).map { sample(x, y, $0) } }, depth: depth)
+            }
+        }
+        return raw
+    }
+
+    func testAdam7InterlacedImages() throws {
+        // Sizes below, at and past one 8x8 tile, where some passes are empty.
+        for (width, height) in [(1, 1), (2, 1), (3, 2), (5, 5), (8, 8), (9, 9), (13, 7), (17, 3)] {
+            let gray = { (x: Int, y: Int, _: Int) in (x * 7 + y * 13) % 256 }
+            let header = TestPNGEncoder.header(width: width, height: height, bitDepth: 8, colorType: 0, interlaced: true)
+            let raw = interlacedData(width: width, height: height, depth: 8, samplesPerPixel: 1, gray)
+            let image = try PNGDecoder.decode(TestPNGEncoder.file(header: header, raw: raw))
+            let expected = (0..<(width * height)).map { UInt8(gray($0 % width, $0 / width, 0)) }
+            XCTAssertEqual(image.pixels, expected, "\(width)x\(height)")
+        }
+    }
+
+    func testAdam7AtLowAndHighDepths() throws {
+        let (width, height) = (11, 6)
+        let bit = { (x: Int, y: Int, _: Int) in (x + y) % 2 }
+        let oneBit = try PNGDecoder.decode(TestPNGEncoder.file(
+            header: TestPNGEncoder.header(width: width, height: height, bitDepth: 1, colorType: 0, interlaced: true),
+            raw: interlacedData(width: width, height: height, depth: 1, samplesPerPixel: 1, bit)))
+        XCTAssertEqual(oneBit.pixels, (0..<(width * height)).map { UInt8(bit($0 % width, $0 / width, 0) * 255) })
+
+        let color = { (x: Int, y: Int, c: Int) in (x * 4099 + y * 257 + c * 101) % 65536 }
+        let sixteen = try PNGDecoder.decode(TestPNGEncoder.file(
+            header: TestPNGEncoder.header(width: width, height: height, bitDepth: 16, colorType: 2, interlaced: true),
+            raw: interlacedData(width: width, height: height, depth: 16, samplesPerPixel: 3, color)))
+        XCTAssertEqual(sixteen.pixels, (0..<(width * height)).flatMap { index in
+            (0..<3).map { UInt8(color(index % width, index / width, $0) >> 8) }
+        })
+    }
+
     func testOversizedImageDataIsRefusedBeforeInflating() {
         // Under the pixel limit, but 16-bit RGBA: about 1 GiB of image data.
         let header = TestPNGEncoder.header(width: 65535, height: 2048, bitDepth: 16, colorType: 6)

@@ -2,8 +2,7 @@
 ///
 /// It decodes every image the PNG specification allows: grayscale, RGB,
 /// palette, grayscale with alpha and RGBA, at every bit depth each allows
-/// (1, 2, 4, 8 and 16), with all five row filters. Adam7-interlaced files
-/// are reported as unsupported for now.
+/// (1, 2, 4, 8 and 16), with all five row filters and Adam7 interlacing.
 /// Chunk CRCs and the zlib stream's Adler-32 are checked. A bad CRC in a
 /// critical chunk is an error; an ancillary chunk with a bad CRC is
 /// skipped, as libpng does by default.
@@ -65,9 +64,10 @@ public enum PNGDecoder {
     public static func decode(_ data: [UInt8]) throws -> PixelBuffer {
         let image = try readChunks(data)
         let header = image.header
-        guard !header.interlaced else { throw PNGDecodingError.unsupported("Adam7 interlacing") }
         let passes = Self.passes(header)
-        let expectedSize = passes.reduce(0) { $0 + $1.height * (1 + header.rowBytes($1.width)) }
+        // An empty Adam7 pass (a small image has some) stores nothing, not
+        // even filter bytes.
+        let expectedSize = passes.filter { $0.width > 0 && $0.height > 0 }.reduce(0) { $0 + $1.height * (1 + header.rowBytes($1.width)) }
         guard expectedSize <= DecodingLimits.maximumPNGImageDataBytes else {
             throw PNGDecodingError.unsupported("more than \(DecodingLimits.maximumPNGImageDataBytes) bytes of image data")
         }
@@ -103,8 +103,7 @@ public enum PNGDecoder {
     // MARK: - Interlacing
 
     /// One pass over the image: every `stepX`-th pixel from `x`, on every
-    /// `stepY`-th row from `y`, `width` x `height` pixels in all. A
-    /// non-interlaced image is a single pass.
+    /// `stepY`-th row from `y`, `width` x `height` pixels in all.
     struct Pass: Equatable {
         let x: Int
         let y: Int
@@ -114,9 +113,19 @@ public enum PNGDecoder {
         let height: Int
     }
 
-    /// The passes the image data is stored in: the whole image.
+    /// The passes the image data is stored in: the whole image, or Adam7's
+    /// seven (some of which are empty in images narrower or shorter than 8).
     static func passes(_ header: Header) -> [Pass] {
-        [Pass(x: 0, y: 0, stepX: 1, stepY: 1, width: header.width, height: header.height)]
+        guard header.interlaced else {
+            return [Pass(x: 0, y: 0, stepX: 1, stepY: 1, width: header.width, height: header.height)]
+        }
+        let adam7 = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
+        return adam7.map { start in
+            let (x, y, stepX, stepY) = start
+            return Pass(x: x, y: y, stepX: stepX, stepY: stepY,
+                        width: header.width > x ? (header.width - x + stepX - 1) / stepX : 0,
+                        height: header.height > y ? (header.height - y + stepY - 1) / stepY : 0)
+        }
     }
 
     // MARK: - Chunks
