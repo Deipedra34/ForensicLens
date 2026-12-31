@@ -163,6 +163,7 @@ const fixture = async (path) => new Uint8Array(await readFile(new URL(`Tests/Dec
 const jpeg = await lens.analyze(await fixture("jpeg/color-420-q90.jpg"));
 check(jpeg.image?.format === "jpeg" && jpeg.image.pixelsDecoded && jpeg.image.width === 37 && jpeg.image.height === 29, "decodes a JPEG", JSON.stringify(jpeg.image));
 check(jpeg.report.findings.every((f) => !f.summary.startsWith("Could not run")), "runs every analyzer on a JPEG");
+check(jpeg.image.jpegQuality === 90, "estimates the JPEG's quality from its quantization table", jpeg.image.jpegQuality);
 const png = await lens.analyze(await fixture("png/rgb-16-interlaced.png"));
 check(png.image?.format === "png" && png.image.pixelsDecoded && png.image.width === 19 && png.image.height === 17, "decodes an interlaced 16-bit PNG", JSON.stringify(png.image));
 const cmyk = await lens.analyze(await fixture("jpeg/unsupported/cmyk.jpg"), "metadata");

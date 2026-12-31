@@ -163,6 +163,7 @@ function renderResults({ report, image, analyzers, timings }, preview) {
   const details = [];
   if (image?.format) details.push(image.format.toUpperCase());
   if (image?.width) details.push(`${image.width}×${image.height} px`);
+  if (image?.jpegQuality) details.push(`quality ≈ ${image.jpegQuality}`);
   if (image && !image.pixelsDecoded && image.pixelDecodingFailure) details.push(`metadata only: ${image.pixelDecodingFailure}`);
   const totalSeconds = Object.values(timings).reduce((sum, value) => sum + value, 0) / 1000;
   details.push(`analyzed in ${totalSeconds.toFixed(1)} s`);

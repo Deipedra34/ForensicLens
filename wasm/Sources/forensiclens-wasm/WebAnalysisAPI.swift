@@ -37,6 +37,9 @@ enum WebAnalysisAPI {
         /// so the page turns the overlay to match. `nil` for other formats,
         /// which the page shows as stored.
         let orientation: Int?
+        /// A JPEG's quality, estimated from its luminance quantization
+        /// table (see `JPEGQuality`); `nil` for other formats.
+        let jpegQuality: Int?
     }
 
     /// The result of one call. Exactly one of `report` and `error` is set;
@@ -109,7 +112,8 @@ enum WebAnalysisAPI {
             channels: image.pixels?.channels,
             pixelsDecoded: image.pixels != nil,
             pixelDecodingFailure: image.pixelDecodingFailure,
-            orientation: image.format == .jpeg ? image.exifOrientation : nil
+            orientation: image.format == .jpeg ? image.exifOrientation : nil,
+            jpegQuality: image.jpegQualityEstimate?.quality
         )
         return Response(report: report, image: info)
     }
