@@ -21,8 +21,7 @@ import ImageDecoding
 /// than scoring such input meaninglessly, the analyzer reports it as not
 /// applicable. That covers lossless originals and PNG/BMP/PPM exports that
 /// never went through JPEG. A BMP or PPM *decoded from* a JPEG keeps that
-/// history in its pixels and is analyzed normally. (This package can't yet
-/// decode JPEG pixels itself; see `cstbi_decode_jpeg_baseline`.)
+/// history in its pixels and is analyzed normally, as is a JPEG itself.
 ///
 /// **Limitations.** A splice whose source was saved at the same quality as
 /// the host leaves no disagreement to find. Re-saving the finished image at

@@ -15,17 +15,15 @@ import ImageDecoding
 /// the pasted region tends to light up with a noticeably different error
 /// level than everything around it. That's Error Level Analysis.
 ///
-/// ForensicLens doesn't carry a full JPEG decoder (see
-/// `cstbi_decode_jpeg_baseline`'s doc comment for why), so rather than
-/// decoding and re-encoding an actual JPEG file, this analyzer just
-/// simulates one recompression pass directly against the decoded
-/// `PixelBuffer` — an 8x8 block DCT, quantization at the configured
-/// quality, dequantization, then an inverse DCT. That's the exact lossy
+/// Rather than re-encoding an actual JPEG file, this analyzer simulates
+/// one recompression pass directly against the decoded `PixelBuffer` —
+/// an 8x8 block DCT, quantization at the configured quality,
+/// dequantization, then an inverse DCT. That's the exact lossy
 /// step a real JPEG encoder performs, so running it once here reproduces
 /// the same blocky error signature ELA is looking for, without needing
 /// entropy coding, chroma subsampling, or any actual file format. Bonus:
 /// it means ELA works the same way on every format this package can
-/// decode (BMP, PPM), not just JPEGs.
+/// decode, not just JPEGs, and needs no JPEG encoder.
 ///
 /// A single recompression quality is a trade-off, and there's no value
 /// that's "correct" for every image. Quantize more aggressively (lower

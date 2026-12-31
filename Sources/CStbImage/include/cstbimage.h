@@ -14,11 +14,8 @@
  *   2. Decode binary PPM (P6) and PGM (P5) "Netpbm" images, which are used
  *      throughout the test suite as a trivially-constructible synthetic
  *      image format (no compression, no metadata quirks).
- *   3. Expose a baseline-JPEG entry point that is documented as a stub. A
- *      correct baseline JPEG decoder (Huffman tables, IDCT, chroma
- *      upsampling, etc.) is out of scope for this project; see the doc
- *      comment on cstbi_decode_jpeg_baseline below for details on what a
- *      full implementation would require.
+ *
+ * JPEG is decoded in Swift (Sources/ImageDecoding/JPEG), not here.
  *
  * All decode functions follow the same contract: on success they return 0
  * and allocate `*out_pixels` (caller must free with cstbi_free); on failure
@@ -45,7 +42,6 @@ extern "C" {
 #define CSTBI_ERR_UNSUPPORTED  -3
 #define CSTBI_ERR_ALLOC        -4
 #define CSTBI_ERR_DIMENSIONS   -5
-#define CSTBI_ERR_NOT_IMPLEMENTED -6
 
 /*
  * Decodes an uncompressed 24-bit or 32-bit Windows BMP image.
@@ -74,25 +70,6 @@ int cstbi_decode_bmp(const unsigned char *data, size_t len,
 int cstbi_decode_ppm(const unsigned char *data, size_t len,
                       int *width, int *height, int *channels,
                       unsigned char **out_pixels);
-
-/*
- * Baseline JPEG decode entry point -- NOT IMPLEMENTED.
- *
- * A conformant baseline JPEG decoder needs, at minimum: marker segment
- * parsing (SOI/APPn/DQT/SOF0/DHT/SOS/EOI), Huffman table construction and
- * entropy decoding of the scan, dequantization, inverse DCT per 8x8 block,
- * and chroma (4:2:0 / 4:2:2) upsampling plus YCbCr -> RGB conversion. That
- * is substantial and orthogonal to the forensic analysis logic this project
- * exists to demonstrate.
- *
- * This function always returns CSTBI_ERR_NOT_IMPLEMENTED. It exists so the
- * Swift decoding layer has a single, clearly-documented seam where a real
- * decoder (or a vendored stb_image.h) could be dropped in later without
- * changing any call site above ImageDecoding.
- */
-int cstbi_decode_jpeg_baseline(const unsigned char *data, size_t len,
-                                int *width, int *height, int *channels,
-                                unsigned char **out_pixels);
 
 /* Frees a buffer allocated by any cstbi_decode_* function. */
 void cstbi_free(unsigned char *ptr);

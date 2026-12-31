@@ -14,17 +14,6 @@ struct NetpbmDecoder: PixelDecoder {
     }
 }
 
-/// JPEG files. Routed through the stub entry point ELAAnalyzer's docs
-/// mention -- there's no real JPEG decoder here yet, so this always throws
-/// `ImageDecodingError.notImplemented`, which `ImageData.load` turns into a
-/// metadata-only image. See cstbimage.h's doc comment on
-/// `cstbi_decode_jpeg_baseline`.
-struct JPEGStubDecoder: PixelDecoder {
-    func decode(_ data: [UInt8]) throws -> PixelBuffer {
-        try CStbImageBridge.decode(data, using: cstbi_decode_jpeg_baseline)
-    }
-}
-
 /// Shared plumbing for the `cstbi_decode_*` C functions, which all share the
 /// same `(data, len, &width, &height, &channels, &out) -> Int32` signature.
 /// Translates C error codes into `ImageDecodingError` and copies the decoded
@@ -70,8 +59,6 @@ extension ImageDecodingError {
             return .allocationFailed
         case CSTBI_ERR_DIMENSIONS:
             return .invalidDimensions(width: 0, height: 0, channels: 0)
-        case CSTBI_ERR_NOT_IMPLEMENTED:
-            return .notImplemented("baseline JPEG decoding is not implemented; see cstbimage.h")
         default:
             return .unknown(code: code)
         }

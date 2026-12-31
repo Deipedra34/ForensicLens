@@ -2,12 +2,10 @@
 ///
 /// BMP and binary PPM/PGM are decoded by the package's own C code, which is
 /// what lets the whole test suite build synthetic fixtures in-process
-/// without an external image library. JPEG detection is included so callers
-/// get a clear, typed error (`ImageDecodingError.notImplemented`) and a
-/// metadata-only analysis instead of a confusing parse failure; see
-/// `ELAAnalyzer` for how Error Level Analysis works around not having a real
-/// JPEG decoder. HEIF/HEIC and WebP are decoded by libheif and libwebp,
-/// loaded at run time (see `CodecLibrary`).
+/// without an external image library. JPEG is decoded in pure Swift
+/// (`JPEGDecoder`); a JPEG variant it doesn't handle still loads, for
+/// metadata-only analysis. HEIF/HEIC and WebP are decoded by libheif and
+/// libwebp, loaded at run time (see `CodecLibrary`).
 public enum ImageFormat: String, Sendable, CaseIterable {
     case bmp
     case ppm

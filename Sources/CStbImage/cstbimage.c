@@ -221,18 +221,3 @@ int cstbi_decode_ppm(const unsigned char *data, size_t len,
     return CSTBI_OK;
 }
 
-/* ---------------------------------------------------------------------- */
-/* JPEG (stub)                                                            */
-/* ---------------------------------------------------------------------- */
-
-int cstbi_decode_jpeg_baseline(const unsigned char *data, size_t len,
-                                int *width, int *height, int *channels,
-                                unsigned char **out_pixels) {
-    (void)data;
-    (void)len;
-    (void)width;
-    (void)height;
-    (void)channels;
-    (void)out_pixels;
-    return CSTBI_ERR_NOT_IMPLEMENTED;
-}

@@ -72,7 +72,7 @@ let package = Package(
         //
         // All non-Swift code lives in these two C targets. `CStbImage`
         // exposes a small, minimal C API for decoding BMP and PPM/PGM pixel
-        // data plus a best-effort baseline JPEG entry point. Nothing outside
+        // data (JPEG and PNG are decoded in Swift). Nothing outside
         // of `ImageDecoding` ever imports either module directly, which
         // keeps every other part of the package free of C types, unsafe
         // pointers, and platform-specific decoding quirks.

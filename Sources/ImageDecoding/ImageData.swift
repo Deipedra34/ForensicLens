@@ -51,8 +51,6 @@ public struct ImageData: Sendable {
         do {
             let pixels = try ImageDecoder.decode(rawBytes, as: format)
             return ImageData(rawBytes: rawBytes, pixels: pixels, format: format)
-        } catch ImageDecodingError.notImplemented(let detail) {
-            return ImageData(rawBytes: rawBytes, pixels: nil, format: format, pixelDecodingFailure: detail)
         } catch let error as ImageDecodingError where format == .jpeg {
             return ImageData(rawBytes: rawBytes, pixels: nil, format: format, pixelDecodingFailure: error.description)
         }

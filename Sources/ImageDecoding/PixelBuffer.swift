@@ -101,10 +101,6 @@ public enum ImageDecodingError: Error, Equatable, CustomStringConvertible {
     /// Memory allocation failed inside the C decoding layer.
     case allocationFailed
 
-    /// The requested codec path (currently: real JPEG decoding) is a
-    /// documented stub. See `cstbi_decode_jpeg_baseline` for rationale.
-    case notImplemented(String)
-
     /// The format was recognized, but the system library that decodes it
     /// couldn't be loaded (see `CodecLibrary`). The message names the
     /// library and how to install it.
@@ -131,8 +127,6 @@ public enum ImageDecodingError: Error, Equatable, CustomStringConvertible {
             return "Pixel buffer size \(actual) does not match expected \(expected)."
         case .allocationFailed:
             return "Memory allocation failed while decoding the image."
-        case .notImplemented(let detail):
-            return "Not implemented: \(detail)"
         case .decoderUnavailable(let detail):
             return detail
         case .corruptData(let detail):
