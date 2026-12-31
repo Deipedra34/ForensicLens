@@ -261,3 +261,19 @@ jobs:
 
       - name: Run tests without FFmpeg
         run: swift test
+
+  # The decoder tests compare against reference pixels stored next to each
+  # fixture. For PNG those references come from the fixture generator, so
+  # this job has libpng (through Netpbm's pngtopnm) decode every PNG fixture
+  # and checks it gets the same pixels, independently of ForensicLens.
+  decoder-references:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Install libpng's command-line decoder
+        run: sudo apt-get update && sudo apt-get install -y netpbm
+
+      - name: Check the PNG fixtures against libpng
+        run: python3 scripts/decoder-fixtures/check_png_fixtures.py
