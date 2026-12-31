@@ -102,6 +102,7 @@ public struct CFAAnalyzer: Analyzer {
             return AnalyzerFinding.clean(
                 analyzerID: identifier,
                 summary: "No consistent CFA demosaicing pattern across the image (median green trace strength \(strength)), as is typical after recompression, resizing, or a computational-photography pipeline; block consistency not assessed (low confidence)."
+                    + JPEGCompressionNote.sentence(for: image, traces: "demosaicing traces")
             )
         }
 

@@ -112,6 +112,19 @@ final class CFAAnalyzerTests: XCTestCase {
         XCTAssertTrue(finding.summary.contains("No consistent CFA demosaicing pattern"), finding.summary)
     }
 
+    func testANotAssessedJPEGNamesTheQualityItWasSavedAt() throws {
+        let buffer = try Fixtures.renderedWithoutMosaic(size: size, sceneSeed: sceneSeed, seed: 99)
+        let jpeg = try ImageData.load(TestJPEGEncoder.encode(buffer, quality: 60))
+        let finding = try CFAAnalyzer().analyze(jpeg, config: .default)
+        XCTAssertEqual(finding.score, 0)
+        XCTAssertTrue(finding.summary.contains("No consistent CFA demosaicing pattern"), finding.summary)
+        XCTAssertTrue(finding.summary.contains("This JPEG was saved at quality 60"), finding.summary)
+
+        // Not for formats without a quantization table.
+        let ppm = try CFAAnalyzer().analyze(Fixtures.imageData(from: buffer), config: .default)
+        XCTAssertFalse(ppm.summary.contains("This JPEG"), ppm.summary)
+    }
+
     func testRandomNoiseImageIsNotAssessed() throws {
         let image = try Fixtures.imageData(from: Fixtures.noiseBuffer(width: size, height: size, seed: 4))
         let finding = try CFAAnalyzer().analyze(image, config: .default)
