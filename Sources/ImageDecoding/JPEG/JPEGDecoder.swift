@@ -123,8 +123,8 @@ public enum JPEGDecoder {
 
     struct Header {
         var quantTables: [Int: [Int]] = [:]
-        var dcTables: [Int: HuffmanTable] = [:]
-        var acTables: [Int: HuffmanTable] = [:]
+        var dcTables: [Int: JPEGHuffmanTable] = [:]
+        var acTables: [Int: JPEGHuffmanTable] = [:]
         var frame: Frame?
         var scan: Scan?
         var restartInterval = 0
@@ -208,7 +208,7 @@ public enum JPEGDecoder {
             let total = counts.reduce(0, +)
             guard tableClass <= 1, total <= 256, index + 17 + total <= segment.count else { throw JPEGDecodingError.corrupt("bad Huffman table") }
             let symbols = Array(segment[(index + 17)..<(index + 17 + total)])
-            let table = try HuffmanTable(counts: counts, symbols: symbols)
+            let table = try JPEGHuffmanTable(counts: counts, symbols: symbols)
             if tableClass == 0 { header.dcTables[id] = table } else { header.acTables[id] = table }
             index += 17 + total
         }
@@ -252,115 +252,6 @@ public enum JPEGDecoder {
         return Scan(components: components, dataStart: dataStart)
     }
 
-    // MARK: - Huffman
-
-    struct HuffmanTable {
-        // Canonical decoding tables (ITU T.81 Annex F.2.2.3), indexed by code length 1...16.
-        var maxCode = [Int](repeating: -1, count: 18)
-        var valuePointer = [Int](repeating: 0, count: 17)
-        var minCode = [Int](repeating: 0, count: 17)
-        let symbols: [UInt8]
-
-        init(counts: [Int], symbols: [UInt8]) throws {
-            self.symbols = symbols
-            var code = 0
-            var k = 0
-            for length in 1...16 {
-                let count = counts[length - 1]
-                if count > 0 {
-                    valuePointer[length] = k
-                    minCode[length] = code
-                    code += count
-                    k += count
-                    maxCode[length] = code - 1
-                    guard code <= (1 << length) else { throw JPEGDecodingError.corrupt("over-subscribed Huffman table") }
-                }
-                code <<= 1
-            }
-            maxCode[17] = Int.max
-        }
-    }
-
-    // MARK: - Entropy-coded data
-
-    struct BitReader {
-        let data: [UInt8]
-        var position: Int
-        var buffer: UInt32 = 0
-        var bitCount = 0
-        /// A marker reached inside the entropy-coded data; `position` points at its 0xFF.
-        var marker: UInt8?
-
-        init(data: [UInt8], position: Int) {
-            self.data = data
-            self.position = position
-        }
-
-        mutating func bit() throws -> Int {
-            if bitCount == 0 {
-                guard marker == nil, position < data.count else { throw JPEGDecodingError.truncated }
-                let byte = data[position]
-                if byte == 0xFF {
-                    guard position + 1 < data.count else { throw JPEGDecodingError.truncated }
-                    let next = data[position + 1]
-                    guard next == 0x00 else {
-                        marker = next
-                        throw JPEGDecodingError.truncated
-                    }
-                    position += 2
-                } else {
-                    position += 1
-                }
-                buffer = UInt32(byte)
-                bitCount = 8
-            }
-            bitCount -= 1
-            return Int((buffer >> UInt32(bitCount)) & 1)
-        }
-
-        mutating func bits(_ count: Int) throws -> Int {
-            var value = 0
-            for _ in 0..<count { value = (value << 1) | (try bit()) }
-            return value
-        }
-
-        mutating func decode(_ table: HuffmanTable) throws -> Int {
-            var code = try bit()
-            var length = 1
-            while code > table.maxCode[length] {
-                code = (code << 1) | (try bit())
-                length += 1
-                guard length <= 16 else { throw JPEGDecodingError.corrupt("invalid Huffman code") }
-            }
-            let index = table.valuePointer[length] + code - table.minCode[length]
-            guard index >= 0, index < table.symbols.count else { throw JPEGDecodingError.corrupt("invalid Huffman code") }
-            return Int(table.symbols[index])
-        }
-
-        /// Skips to just after the restart marker that must come next,
-        /// discarding the padding bits before it.
-        mutating func consumeRestartMarker() throws {
-            buffer = 0
-            bitCount = 0
-            if let marker {
-                guard (0xD0...0xD7).contains(marker) else { throw JPEGDecodingError.corrupt("expected a restart marker") }
-                self.marker = nil
-                position += 2
-                return
-            }
-            guard position + 1 < data.count, data[position] == 0xFF, (0xD0...0xD7).contains(data[position + 1]) else {
-                throw JPEGDecodingError.corrupt("expected a restart marker")
-            }
-            position += 2
-        }
-    }
-
-    /// Sign-extends a `size`-bit magnitude category value (T.81 F.2.2.1).
-    static func extend(_ value: Int, size: Int) -> Int {
-        guard size > 0 else { return 0 }
-        return value < (1 << (size - 1)) ? value - (1 << size) + 1 : value
-    }
-
     // MARK: - Decoding
 
     private struct ScanDecoder {
@@ -369,7 +260,7 @@ public enum JPEGDecoder {
         let scan: Scan
         let scale: Scale
         let output: Output
-        var reader: BitReader
+        var reader: JPEGBitReader
         let maxHorizontal: Int
         let maxVertical: Int
         let mcusPerLine: Int
@@ -387,7 +278,7 @@ public enum JPEGDecoder {
             self.scan = scan
             self.scale = scale
             self.output = output
-            reader = BitReader(data: data, position: scan.dataStart)
+            reader = JPEGBitReader(data: data, position: scan.dataStart)
 
             // A single-component scan is never interleaved: its blocks run
             // row by row, whatever sampling factors the frame declared.
@@ -452,7 +343,7 @@ public enum JPEGDecoder {
                             // DC coefficient: a difference from the previous block's.
                             let size = try reader.decode(dcTable)
                             guard size <= 11 else { throw JPEGDecodingError.corrupt("bad DC coefficient") }
-                            predictors[index] += JPEGDecoder.extend(try reader.bits(size), size: size)
+                            predictors[index] += reader.receiveExtend(size)
 
                             // AC coefficients, run-length coded; read them
                             // all even when only the DC is kept.
@@ -469,7 +360,7 @@ public enum JPEGDecoder {
                                 }
                                 k += run
                                 guard k <= 63 else { throw JPEGDecodingError.corrupt("AC coefficients past the end of a block") }
-                                let value = JPEGDecoder.extend(try reader.bits(size), size: size)
+                                let value = reader.receiveExtend(size)
                                 if scale == .full { coefficients[zigzag[k]] = value }
                                 k += 1
                             }
@@ -481,6 +372,9 @@ public enum JPEGDecoder {
                         }
                     }
                 }
+                // Huffman decoding reads ahead into zero padding; consuming
+                // any of it means the scan was cut short.
+                if reader.isPastEnd { throw JPEGDecodingError.truncated }
             }
             return try assemble()
         }
