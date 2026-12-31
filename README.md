@@ -1957,7 +1957,7 @@ The benchmark above measures how *fast* ForensicLens is. `forensiclens-eval` mea
 
 `--dataset` accepts either of two layouts:
 
-1. **Folders** (recommended): a root directory with an `authentic/` and a `tampered/` subdirectory. Each is scanned recursively, so nested folders (e.g. `tampered/CM/` and `tampered/Sp/`) are fine. Which files count as images is controlled by `--extensions` (default: `bmp,heic,heif,hif,jpeg,jpg,pgm,png,ppm,tif,tiff,webp`). A file in a format this build can't decode (a TIFF, or a HEIC without libheif installed) is skipped and listed in the report, like a corrupt one.
+1. **Folders** (recommended): a root directory with an `authentic/` and a `tampered/` subdirectory. Each is scanned recursively, so nested folders (e.g. `tampered/CM/` and `tampered/Sp/`) are fine. Which files count as images is controlled by `--extensions` (default: `bmp,heic,heif,hif,jpeg,jpg,pgm,png,ppm,tif,tiff,webp`). A file in a format this build can't decode (a TIFF, or a HEIC without libheif installed) is skipped and listed in the report, like a corrupt one. A JPEG whose pixels can't be decoded (CMYK, say) isn't skipped: it's scored on its metadata alone, as `batch` would score it.
 
    ```
    my-dataset/
@@ -1985,20 +1985,21 @@ A missing `authentic/` or `tampered/` folder, an empty class, a malformed manife
 
 CASIA doesn't use this project's folder names. Both versions ship authentic images in an `Au/` folder and tampered images in a `Tp/` folder (CASIA v1.0 further splits `Tp/` into `CM/` copy-move and `Sp/` splicing subfolders), and every filename is prefixed `Au_` or `Tp_`. Ground-truth masks, if you downloaded them, are a separate set of files: keep them out of the dataset folders, since they aren't images to classify.
 
-There's one more step: ForensicLens's built-in decoder currently handles uncompressed BMP and PPM/PGM pixels only (see "Image format support" above). CASIA's JPEGs would only get metadata analysis, and its TIFFs would be skipped as unrecognized. So convert everything to uncompressed BMP while copying it into place. Decoding to a lossless format keeps the pixels exactly as the JPEG decoded them -- including the compression artifacts ELA and double-compression detection look for -- so nothing the analyzers need is lost. With [ImageMagick](https://imagemagick.org/):
+CASIA's JPEGs and BMPs are read as they are: since 3.7, JPEG pixels are decoded, so they no longer need converting first. Only its TIFFs (some of CASIA v2.0's tampered images) need a step, since TIFF isn't supported: convert them to PNG, which is lossless, so the pixels stay exactly as they were. With [ImageMagick](https://imagemagick.org/):
 
 ```sh
 mkdir -p casia2-prepared/authentic casia2-prepared/tampered
-magick mogrify -path casia2-prepared/authentic -format bmp -type TrueColor CASIA2/Au/*.jpg CASIA2/Au/*.bmp
-magick mogrify -path casia2-prepared/tampered  -format bmp -type TrueColor CASIA2/Tp/*.jpg CASIA2/Tp/*.tif
+cp CASIA2/Au/*.jpg CASIA2/Au/*.bmp casia2-prepared/authentic/
+cp CASIA2/Tp/*.jpg casia2-prepared/tampered/
+magick mogrify -path casia2-prepared/tampered -format png CASIA2/Tp/*.tif
 ```
 
-(For CASIA v1.0, point the second command at both `Tp/CM/` and `Tp/Sp/`.) If you'd rather keep everything in one flat folder, build a manifest from the filename prefixes instead:
+(For CASIA v1.0, which is all JPEG, copy both `Tp/CM/` and `Tp/Sp/` into `tampered/`.) If you'd rather keep everything in one flat folder, build a manifest from the filename prefixes instead:
 
 ```sh
 cd casia2-flat
 { echo "path,label"
-  for f in *.bmp; do
+  for f in *.jpg *.bmp *.png; do
     case "$f" in
       Au_*) echo "$f,authentic" ;;
       Tp_*) echo "$f,tampered" ;;
@@ -2028,6 +2029,8 @@ Images are scored once per run, so a sweep costs no more analysis time than a si
 ### Not part of CI
 
 Unlike the benchmark table above, which `.github/workflows/benchmark.yml` regenerates automatically, **evaluation results are not produced by CI** and never will be: the dataset can't be bundled with the repository or downloaded automatically. Run the evaluation locally and record results by hand, noting the dataset and version, how it was prepared, the ForensicLens commit, the config, and the threshold, so the number can be reproduced. No CASIA results are published in this README yet. The `swift test` suite only checks the evaluation tool itself, against a tiny synthetic dataset.
+
+The detectors' thresholds were developed on synthetic images, not tuned on a labeled set of real photographs, and no accuracy figure for JPEG input has been measured. Results from before 3.7 aren't comparable either: JPEGs then got metadata analysis only, and now every detector runs on their pixels. Evaluate on your own data before relying on a threshold.
 
 ## Testing
 
