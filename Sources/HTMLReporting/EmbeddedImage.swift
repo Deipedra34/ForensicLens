@@ -1,4 +1,5 @@
 import Foundation
+import ForensicLens
 import ImageDecoding
 
 /// The analyzed image, prepared for embedding directly in an HTML report
@@ -24,11 +25,26 @@ public struct EmbeddedImage: Sendable, Equatable {
     public let width: Int?
     public let height: Int?
 
-    public init(mimeType: String, bytes: [UInt8], width: Int?, height: Int?) {
+    /// The EXIF orientation (1...8) the browser applies when it displays
+    /// the embedded bytes. Only JPEG gets anything but 1: every major
+    /// browser turns a JPEG upright from its EXIF tag, while support for
+    /// the tag in PNG and WebP varies, so those are shown as stored (the
+    /// report says `image-orientation: none` for them).
+    public let orientation: Int
+
+    public init(mimeType: String, bytes: [UInt8], width: Int?, height: Int?, orientation: Int = 1) {
         self.mimeType = mimeType
         self.bytes = bytes
         self.width = width
         self.height = height
+        self.orientation = (1...8).contains(orientation) ? orientation : 1
+    }
+
+    /// Width and height as displayed: swapped when the orientation turns
+    /// the image a quarter turn (5 to 8).
+    public var displaySize: (width: Int, height: Int)? {
+        guard let width, let height else { return nil }
+        return orientation >= 5 ? (height, width) : (width, height)
     }
 
     /// Picks the cheapest browser-displayable representation of `image`,
@@ -41,7 +57,7 @@ public struct EmbeddedImage: Sendable, Equatable {
         case .bmp?:
             return EmbeddedImage(mimeType: "image/bmp", bytes: image.rawBytes, width: width, height: height)
         case .jpeg?:
-            return EmbeddedImage(mimeType: "image/jpeg", bytes: image.rawBytes, width: width, height: height)
+            return EmbeddedImage(mimeType: "image/jpeg", bytes: image.rawBytes, width: width, height: height, orientation: image.exifOrientation ?? 1)
         case .png?:
             return EmbeddedImage(mimeType: "image/png", bytes: image.rawBytes, width: width, height: height)
         case .webp?:

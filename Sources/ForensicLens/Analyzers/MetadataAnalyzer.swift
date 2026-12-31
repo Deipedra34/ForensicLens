@@ -345,6 +345,10 @@ struct ExifSummary {
     var rawDateTimeOriginal: String?
     var rawDateTimeDigitized: String?
 
+    /// IFD0 `Orientation` (1...8): how the stored pixels must be flipped
+    /// or rotated to be seen upright. `nil` if absent or out of range.
+    var orientation: Int?
+
     /// Whether a GPS IFD was present at all, independent of whether any of
     /// its individual tags below parsed successfully. Used by the
     /// partial-stripping cross-field check, which cares about "is there a
@@ -504,6 +508,9 @@ enum ExifReader {
                         summary.dateTime = Self.parseExifDate(text)
                     default: break
                     }
+                case 0x0112: // Orientation (SHORT)
+                    guard type == 3, count >= 1, let value = u16(valueFieldOffset), (1...8).contains(value) else { continue }
+                    summary.orientation = Int(value)
                 case 0x8769: // Exif SubIFD pointer
                     guard type == 4, let offsetValue = u32(valueFieldOffset) else { continue }
                     exifSubIFDOffset = offsetValue

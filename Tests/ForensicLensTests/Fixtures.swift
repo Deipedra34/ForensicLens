@@ -297,6 +297,8 @@ enum ExifFixtureBuilder {
     enum FieldValue {
         case ascii(String)
         case byte(UInt8)
+        /// A single SHORT, such as `Orientation`.
+        case short(UInt16)
         /// A single RATIONAL, written as a signed two's-complement
         /// numerator so fixtures can represent the malformed
         /// "negative GPSAltitude" case `readSignedRational` decodes.
@@ -345,6 +347,8 @@ enum ExifFixtureBuilder {
                 }
             case .byte(let b):
                 return ([b, 0, 0, 0], nil, 1, 1)
+            case .short(let value):
+                return (u16le(value) + [0, 0], nil, 1, 3)
             case .rational(let numerator, let denominator):
                 let offset = UInt32(externalStart + external.count)
                 external.append(contentsOf: u32le(UInt32(bitPattern: numerator)))

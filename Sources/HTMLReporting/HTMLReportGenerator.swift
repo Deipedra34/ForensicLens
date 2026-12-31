@@ -155,14 +155,17 @@ public struct HTMLReportGenerator: Sendable {
 
         var sizeAttributes = ""
         var overlay = ""
-        if let width = image.width, let height = image.height {
-            sizeAttributes = " width=\"\(width)\" height=\"\(height)\""
-            overlay = "\n" + overlaySVG(layers, width: width, height: height)
+        if let width = image.width, let height = image.height, let display = image.displaySize {
+            sizeAttributes = " width=\"\(display.width)\" height=\"\(display.height)\""
+            overlay = "\n" + overlaySVG(layers, width: width, height: height, orientation: image.orientation)
         }
+        // Say outright whether the browser should apply the EXIF
+        // orientation, so the overlay never depends on its defaults.
+        let orientationStyle = image.orientation == 1 ? "none" : "from-image"
 
         return """
         <figure class="stage">
-        <img id="analyzed-image" src="\(image.dataURI)" alt="Analyzed image"\(sizeAttributes)>\(overlay)
+        <img id="analyzed-image" src="\(image.dataURI)" alt="Analyzed image"\(sizeAttributes) style="image-orientation: \(orientationStyle)">\(overlay)
         </figure>
         """
     }
@@ -171,7 +174,11 @@ public struct HTMLReportGenerator: Sendable {
     /// own pixel grid -- so every `<rect>` uses the region's original pixel
     /// coordinates verbatim and still lines up at whatever size the image
     /// ends up displayed.
-    func overlaySVG(_ layers: [OverlayLayer], width: Int, height: Int) -> String {
+    ///
+    /// Regions are in stored-pixel coordinates. When the browser shows the
+    /// image turned upright from its EXIF orientation, the `viewBox` takes
+    /// the displayed size and one transform carries the rectangles along.
+    func overlaySVG(_ layers: [OverlayLayer], width: Int, height: Int, orientation: Int = 1) -> String {
         let groups = layers.map { layer -> String in
             let id = HTMLTemplate.escape(layer.analyzerID)
             let name = HTMLTemplate.escape(layer.name)
@@ -184,11 +191,41 @@ public struct HTMLReportGenerator: Sendable {
             </g>
             """
         }
+        let content = groups.joined(separator: "\n")
+        guard let transform = Self.orientationTransform(orientation, width: width, height: height) else {
+            return """
+            <svg class="overlays" viewBox="0 0 \(width) \(height)" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+            \(content)
+            </svg>
+            """
+        }
+        let (displayWidth, displayHeight) = orientation >= 5 ? (height, width) : (width, height)
         return """
-        <svg class="overlays" viewBox="0 0 \(width) \(height)" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
-        \(groups.joined(separator: "\n"))
+        <svg class="overlays" viewBox="0 0 \(displayWidth) \(displayHeight)" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+        <g transform="\(transform)">
+        \(content)
+        </g>
         </svg>
         """
+    }
+
+    /// The SVG transform that takes a point of the stored `width` x
+    /// `height` image to where it's displayed under EXIF `orientation`,
+    /// or `nil` for orientation 1 (or a value outside 1...8).
+    static func orientationTransform(_ orientation: Int, width w: Int, height h: Int) -> String? {
+        // matrix(a b c d e f): x' = a x + c y + e, y' = b x + d y + f.
+        let matrix: (Int, Int, Int, Int, Int, Int)
+        switch orientation {
+        case 2: matrix = (-1, 0, 0, 1, w, 0) // mirrored left to right
+        case 3: matrix = (-1, 0, 0, -1, w, h) // turned 180 degrees
+        case 4: matrix = (1, 0, 0, -1, 0, h) // mirrored top to bottom
+        case 5: matrix = (0, 1, 1, 0, 0, 0) // transposed
+        case 6: matrix = (0, 1, -1, 0, h, 0) // turned 90 degrees clockwise
+        case 7: matrix = (0, -1, -1, 0, h, w) // transversed
+        case 8: matrix = (0, -1, 1, 0, 0, w) // turned 90 degrees counterclockwise
+        default: return nil
+        }
+        return "matrix(\(matrix.0) \(matrix.1) \(matrix.2) \(matrix.3) \(matrix.4) \(matrix.5))"
     }
 
     func legend(_ layers: [OverlayLayer]) -> String {
