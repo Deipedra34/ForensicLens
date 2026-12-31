@@ -227,6 +227,32 @@ final class JPEGDecoderTests: XCTestCase {
         }
     }
 
+    /// A progressive grayscale image of `side` x `side` pixels whose only
+    /// scan is a DC scan of `dataBytes` zero bytes: each zero bit is one
+    /// block's DC code, so 64 blocks need at least 8 bytes.
+    private func dcOnlyImage(side: Int, dataBytes: Int) -> [UInt8] {
+        var jpeg: [UInt8] = [0xFF, 0xD8]
+        jpeg += [0xFF, 0xDB, 0x00, 0x43, 0x00] + [UInt8](repeating: 1, count: 64)
+        jpeg += [0xFF, 0xC2, 0x00, 0x0B, 0x08, UInt8(side >> 8), UInt8(side & 0xFF), UInt8(side >> 8), UInt8(side & 0xFF), 0x01, 0x01, 0x11, 0x00]
+        jpeg += [0xFF, 0xC4, 0x00, 0x14, 0x00, 1] + [UInt8](repeating: 0, count: 15) + [0x00]
+        jpeg += [0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00]
+        return jpeg + [UInt8](repeating: 0, count: dataBytes) + [0xFF, 0xD9]
+    }
+
+    func testFrameLargerThanItsDataCanCodeIsRefusedBeforeAllocating() throws {
+        // 8000 x 8000 is under the pixel limit, but its million blocks need
+        // 125 kB of scan data at the very least; 16 bytes can't be it.
+        XCTAssertThrowsError(try JPEGDecoder.decode(dcOnlyImage(side: 8000, dataBytes: 16))) { error in
+            XCTAssertEqual(error as? JPEGDecodingError, .truncated)
+        }
+        // Enough data still decodes: 64 x 64 is 64 blocks, eight bytes.
+        // One byte fewer leaves the scan short.
+        XCTAssertEqual(try JPEGDecoder.decode(dcOnlyImage(side: 64, dataBytes: 8)).pixels, [UInt8](repeating: 128, count: 64 * 64))
+        XCTAssertThrowsError(try JPEGDecoder.decode(dcOnlyImage(side: 64, dataBytes: 7))) { error in
+            XCTAssertEqual(error as? JPEGDecodingError, .truncated)
+        }
+    }
+
     func testEndlessScansAreCutOff() throws {
         // A valid progressive 8x8 grayscale image whose one-bit DC
         // refinement scan is repeated far more often than any encoder would.

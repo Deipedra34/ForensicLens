@@ -182,7 +182,15 @@ final class JPEGFrameDecoder {
         let pass = try classify(scan)
         // The marker search that follows steps over the skipped data.
         if pass == .skipped { return }
-        if !prepared { prepare(tables, direct: pass == .sequential && scan.components.count == components.count) }
+        if !prepared {
+            // Every block of every component is coded in some scan, in at
+            // least one bit (its first DC code), so data too short for
+            // that can't hold the image. Refusing it here keeps a few bytes
+            // from claiming the buffers of a huge frame.
+            let blocks = components.reduce(0) { $0 + ($1.sampleWidth + 7) / 8 * (($1.sampleHeight + 7) / 8) }
+            guard blocks / 8 <= reader.remainingBytes else { throw JPEGDecodingError.truncated }
+            prepare(tables, direct: pass == .sequential && scan.components.count == components.count)
+        }
 
         var targets: [BlockTarget] = []
         for member in scan.components {

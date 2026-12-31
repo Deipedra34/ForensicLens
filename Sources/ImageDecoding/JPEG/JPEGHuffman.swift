@@ -92,6 +92,11 @@ struct JPEGBitReader {
         paddingBits > bitCount
     }
 
+    /// Bytes of the file not yet read, entropy-coded or not.
+    var remainingBytes: Int {
+        data.count - position
+    }
+
     private mutating func fill() {
         while bitCount <= 56 {
             var byte: UInt8 = 0
