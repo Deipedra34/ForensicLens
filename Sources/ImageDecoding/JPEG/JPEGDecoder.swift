@@ -28,9 +28,9 @@ public enum JPEGDecodingError: Error, Equatable, CustomStringConvertible {
 /// thumbnails: baseline and extended sequential DCT (SOF0/SOF1), 8-bit
 /// samples, Huffman coding, one (grayscale) or three (YCbCr, or RGB per an
 /// Adobe marker) components, any chroma subsampling, restart markers, and
-/// components spread over several scans. Progressive, lossless,
-/// hierarchical and arithmetic-coded JPEGs, 12-bit samples and CMYK throw
-/// `.unsupported`.
+/// components spread over several scans. Progressive frames (SOF2) are read
+/// as far as their DC scans; their AC scans, and lossless, hierarchical and
+/// arithmetic-coded JPEGs, 12-bit samples and CMYK, throw `.unsupported`.
 /// Anything malformed or cut short throws, rather than returning a
 /// half-decoded image that would look like real content. The inverse DCT,
 /// chroma upsampling and color conversion follow libjpeg-turbo's defaults,
@@ -142,6 +142,9 @@ public enum JPEGDecoder {
         let width: Int
         let height: Int
         let components: [Component]
+        /// Coefficients arrive over several scans, band by band and bit by
+        /// bit (SOF2).
+        let progressive: Bool
     }
 
     struct ScanComponent {
@@ -208,9 +211,11 @@ public enum JPEGDecoder {
     static func readFrame(_ marker: UInt8, _ segment: [UInt8]) throws -> Frame? {
         switch marker {
         case 0xC0, 0xC1:
-            return try parseFrame(segment)
-        case 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF:
-            throw JPEGDecodingError.unsupported(marker == 0xC2 || marker == 0xC6 || marker == 0xCA || marker == 0xCE ? "progressive JPEG" : "lossless, hierarchical, or arithmetic-coded JPEG")
+            return try parseFrame(segment, progressive: false)
+        case 0xC2:
+            return try parseFrame(segment, progressive: true)
+        case 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF:
+            throw JPEGDecodingError.unsupported("lossless, hierarchical, or arithmetic-coded JPEG")
         default:
             return nil
         }
@@ -274,7 +279,7 @@ public enum JPEGDecoder {
         }
     }
 
-    private static func parseFrame(_ segment: [UInt8]) throws -> Frame {
+    private static func parseFrame(_ segment: [UInt8], progressive: Bool) throws -> Frame {
         guard segment.count >= 6 else { throw JPEGDecodingError.corrupt("short frame header") }
         guard segment[0] == 8 else { throw JPEGDecodingError.unsupported("\(segment[0])-bit samples") }
         let height = Int(segment[1]) << 8 | Int(segment[2])
@@ -297,7 +302,7 @@ public enum JPEGDecoder {
         guard components.allSatisfy({ maxHorizontal % $0.horizontal == 0 && maxVertical % $0.vertical == 0 }) else {
             throw JPEGDecodingError.unsupported("chroma subsampled by a fractional ratio")
         }
-        return Frame(width: width, height: height, components: components)
+        return Frame(width: width, height: height, components: components, progressive: progressive)
     }
 
     static func parseScan(_ segment: [UInt8], frame: Frame) throws -> Scan {

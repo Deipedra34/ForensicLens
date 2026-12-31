@@ -2,9 +2,10 @@
 ///
 /// A sequential frame whose first scan covers every component (what nearly
 /// every encoder writes) is decoded straight into sample planes, block by
-/// block. Otherwise -- components spread over several scans -- each
-/// component's quantized coefficients are kept until the last scan, and the
-/// inverse DCT runs once at the end, the way libjpeg's buffered mode does.
+/// block. Otherwise -- components spread over several scans, or a
+/// progressive frame -- each component's quantized coefficients are kept
+/// until the last scan, and the inverse DCT runs once at the end, the way
+/// libjpeg's buffered mode does.
 ///
 /// A class, so the large buffers it owns are never copied between scans.
 final class JPEGFrameDecoder {
@@ -38,7 +39,8 @@ final class JPEGFrameDecoder {
     private var rgbComponents = false
     /// Per component: whether the requested output uses it at all.
     private var needed: [Bool]
-    /// Per component: whether a scan has delivered it.
+    /// Per component: whether a scan has delivered it (for a progressive
+    /// frame, its first DC scan).
     private var scanned: [Bool]
     private var planes: [UnsafeMutablePointer<UInt8>?]
     private var planeStrides: [Int]
@@ -103,23 +105,63 @@ final class JPEGFrameDecoder {
             && JPEGColor.space(sawJFIF: tables.sawJFIF, adobeTransform: tables.adobeTransform, componentIDs: components.map(\.id)) == .rgb
         for (index, component) in components.enumerated() {
             needed[index] = output == .color || index == 0 || rgbComponents
+            // How a progressive refinement scan is coded depends on the
+            // coefficients so far, so even unused components keep theirs.
+            if !direct && (needed[index] || frame.progressive) {
+                coefficients[index] = Self.zeroed(component.blocksPerLine * component.blocksPerColumn * 64)
+            }
             guard needed[index] else { continue }
             let stride = component.blocksPerLine * blockSide
             planes[index] = Self.zeroed(stride * component.blocksPerColumn * blockSide)
             planeStrides[index] = stride
-            if !direct {
-                coefficients[index] = Self.zeroed(component.blocksPerLine * component.blocksPerColumn * 64)
-            }
         }
     }
 
     // MARK: - Scans
 
+    /// What a scan codes.
+    private enum Pass {
+        /// Every coefficient of the block, in full (a sequential scan).
+        case sequential
+        /// The DC coefficient's high bits.
+        case dcFirst
+        /// One more bit of the DC coefficient.
+        case dcRefine
+        /// AC coefficients, which an eighth-scale decode never uses.
+        case skipped
+    }
+
+    /// Which kind of scan `scan` is, after checking its parameters the way
+    /// libjpeg does.
+    private func classify(_ scan: JPEGDecoder.Scan) throws -> Pass {
+        guard frame.progressive else {
+            // libjpeg only warns about odd band or bit numbers in a
+            // sequential scan, and decodes it as a sequential scan.
+            return .sequential
+        }
+        if scan.spectralStart == 0 {
+            guard scan.spectralEnd == 0 else { throw JPEGDecodingError.corrupt("progressive DC scan with AC coefficients") }
+        } else {
+            guard scan.spectralStart <= scan.spectralEnd, scan.spectralEnd <= 63, scan.components.count == 1 else {
+                throw JPEGDecodingError.corrupt("bad progressive AC scan")
+            }
+        }
+        guard scan.approximationLow <= 13,
+              scan.approximationHigh == 0 || scan.approximationHigh == scan.approximationLow + 1
+        else { throw JPEGDecodingError.corrupt("bad successive approximation") }
+        if scan.spectralStart > 0 {
+            guard scale == .eighth else { throw JPEGDecodingError.unsupported("progressive AC scans") }
+            return .skipped
+        }
+        return scan.approximationHigh == 0 ? .dcFirst : .dcRefine
+    }
+
     /// What one scan component's blocks are decoded with and stored into.
     private struct BlockTarget {
         let index: Int
-        let dc: JPEGHuffmanTable
-        let ac: JPEGHuffmanTable
+        /// The tables the scan codes with (nil where it uses none).
+        let dc: JPEGHuffmanTable?
+        let ac: JPEGHuffmanTable?
         let horizontal: Int
         let vertical: Int
         let blocksPerLine: Int
@@ -133,12 +175,15 @@ final class JPEGFrameDecoder {
 
     /// Decodes one scan's entropy-coded data, which `reader` starts at.
     func decodeScan(_ scan: JPEGDecoder.Scan, tables: JPEGDecoder.Tables, reader: inout JPEGBitReader) throws {
-        if !prepared { prepare(tables, direct: scan.components.count == components.count) }
+        let pass = try classify(scan)
+        // The marker search that follows steps over the skipped data.
+        if pass == .skipped { return }
+        if !prepared { prepare(tables, direct: pass == .sequential && scan.components.count == components.count) }
 
         var targets: [BlockTarget] = []
         for member in scan.components {
             let index = member.index
-            guard !scanned[index] else { throw JPEGDecodingError.corrupt("a component appears in more than one scan") }
+            guard !scanned[index] || frame.progressive else { throw JPEGDecodingError.corrupt("a component appears in more than one scan") }
             let component = components[index]
             if quantTables[index] == nil {
                 guard let table = tables.quantTables[component.quantTable] else { throw JPEGDecodingError.corrupt("missing quantization table") }
@@ -146,9 +191,11 @@ final class JPEGFrameDecoder {
                 for k in 0..<64 { latched[k] = table[k] }
                 quantTables[index] = latched
             }
-            guard let dc = tables.dcTables[member.dcTable], let ac = tables.acTables[member.acTable] else {
-                throw JPEGDecodingError.corrupt("missing Huffman table")
-            }
+            let usesDC = pass == .sequential || pass == .dcFirst
+            let usesAC = pass == .sequential
+            let dc = usesDC ? tables.dcTables[member.dcTable] : nil
+            let ac = usesAC ? tables.acTables[member.acTable] : nil
+            guard dc != nil || !usesDC, ac != nil || !usesAC else { throw JPEGDecodingError.corrupt("missing Huffman table") }
             targets.append(BlockTarget(
                 index: index, dc: dc, ac: ac,
                 horizontal: component.horizontal, vertical: component.vertical,
@@ -184,19 +231,53 @@ final class JPEGFrameDecoder {
                     let target = targets[k]
                     for y in 0..<target.vertical {
                         for x in 0..<target.horizontal {
-                            try sequentialBlock(&reader, target, column: column * target.horizontal + x, row: row * target.vertical + y,
-                                                predictor: &predictors[k], scratch: scratch)
+                            try decodeBlock(pass, &reader, target, column: column * target.horizontal + x, row: row * target.vertical + y,
+                                            predictor: &predictors[k], scratch: scratch, scan: scan)
                         }
                     }
                 }
             } else {
-                try sequentialBlock(&reader, targets[0], column: column, row: row, predictor: &predictors[0], scratch: scratch)
+                try decodeBlock(pass, &reader, targets[0], column: column, row: row, predictor: &predictors[0], scratch: scratch, scan: scan)
             }
             // Huffman decoding reads ahead into zero padding; consuming
             // any of it means the scan was cut short.
             if reader.isPastEnd { throw JPEGDecodingError.truncated }
         }
-        for target in targets { scanned[target.index] = true }
+        if pass == .sequential || pass == .dcFirst {
+            for target in targets { scanned[target.index] = true }
+        }
+    }
+
+    @inline(__always)
+    private func decodeBlock(_ pass: Pass, _ reader: inout JPEGBitReader, _ target: BlockTarget, column: Int, row: Int,
+                             predictor: inout Int, scratch: UnsafeMutablePointer<Int16>, scan: JPEGDecoder.Scan) throws {
+        switch pass {
+        case .sequential:
+            try sequentialBlock(&reader, target, column: column, row: row, predictor: &predictor, scratch: scratch)
+        case .skipped:
+            return
+        case .dcFirst, .dcRefine:
+            // Progressive frames always buffer every component.
+            guard let buffer = target.coefficients else { return }
+            let block = buffer + (row * target.blocksPerLine + column) * 64
+            if pass == .dcFirst {
+                try dcFirstBlock(&reader, target, predictor: &predictor, shift: scan.approximationLow, block: block)
+            } else if reader.bit() != 0 {
+                block[0] |= Int16(truncatingIfNeeded: 1 << scan.approximationLow)
+            }
+        }
+    }
+
+    /// The high bits of a block's DC coefficient: a difference from the
+    /// previous block's, scaled up by the bits still to come.
+    @inline(__always)
+    private func dcFirstBlock(_ reader: inout JPEGBitReader, _ target: BlockTarget, predictor: inout Int, shift: Int,
+                              block: UnsafeMutablePointer<Int16>) throws {
+        guard let dc = target.dc else { throw JPEGDecodingError.corrupt("missing Huffman table") }
+        let size = try reader.decode(dc)
+        guard size <= 11 else { throw JPEGDecodingError.corrupt("bad DC coefficient") }
+        predictor += reader.receiveExtend(size)
+        block[0] = Int16(truncatingIfNeeded: predictor << shift)
     }
 
     /// Decodes one block of a sequential scan: its DC difference and its
@@ -212,14 +293,15 @@ final class JPEGFrameDecoder {
             for i in 0..<64 { block[i] = 0 }
         }
 
-        let size = try reader.decode(target.dc)
+        guard let dc = target.dc, let ac = target.ac else { throw JPEGDecodingError.corrupt("missing Huffman table") }
+        let size = try reader.decode(dc)
         guard size <= 11 else { throw JPEGDecodingError.corrupt("bad DC coefficient") }
         predictor += reader.receiveExtend(size)
         block[0] = Int16(truncatingIfNeeded: predictor)
 
         var k = 1
         while k < 64 {
-            let symbol = try reader.decode(target.ac)
+            let symbol = try reader.decode(ac)
             let run = symbol >> 4
             let size = symbol & 0x0F
             if size == 0 {
@@ -259,6 +341,9 @@ final class JPEGFrameDecoder {
         guard scanned.allSatisfy({ $0 }) else {
             throw reachedEnd ? JPEGDecodingError.corrupt("a color component has no scan") : JPEGDecodingError.truncated
         }
+        // Without an end-of-image marker there's no telling whether a
+        // progressive image's remaining scans were lost.
+        if frame.progressive && !reachedEnd { throw JPEGDecodingError.truncated }
         if !decodedDirectly { transformCoefficients() }
         return try assemble()
     }

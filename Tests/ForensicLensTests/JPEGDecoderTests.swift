@@ -174,11 +174,17 @@ final class JPEGDecoderTests: XCTestCase {
         XCTAssertThrowsError(try JPEGDecoder.decode(jpeg))
     }
 
-    func testProgressiveJPEGIsUnsupported() {
-        // SOI, then a progressive frame header (SOF2) for a 16x16 grayscale image.
-        let progressive: [UInt8] = [0xFF, 0xD8, 0xFF, 0xC2, 0x00, 0x0B, 0x08, 0x00, 0x10, 0x00, 0x10, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9]
+    func testProgressiveACScansAreUnsupported() {
+        // SOI, a progressive frame header (SOF2) for a 16x16 grayscale
+        // image, then the header of a scan of AC coefficients 1...63.
+        let progressive: [UInt8] = [
+            0xFF, 0xD8,
+            0xFF, 0xC2, 0x00, 0x0B, 0x08, 0x00, 0x10, 0x00, 0x10, 0x01, 0x01, 0x11, 0x00,
+            0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x01, 0x3F, 0x00,
+            0xFF, 0xD9,
+        ]
         XCTAssertThrowsError(try JPEGDecoder.decode(progressive)) { error in
-            XCTAssertEqual(error as? JPEGDecodingError, .unsupported("progressive JPEG"))
+            XCTAssertEqual(error as? JPEGDecodingError, .unsupported("progressive AC scans"))
         }
     }
 
