@@ -31,10 +31,9 @@ public enum JPEGDecodingError: Error, Equatable, CustomStringConvertible {
 /// Progressive, lossless, hierarchical and arithmetic-coded JPEGs, 12-bit
 /// samples, CMYK, and multi-scan sequential files throw `.unsupported`.
 /// Anything malformed or cut short throws, rather than returning a
-/// half-decoded image that would look like real content. Chroma is upsampled
-/// by nearest neighbor. That's slightly blockier than a decoder with
-/// smoothing filters, but every analysis that uses this decoder reads
-/// luminance, which is never subsampled.
+/// half-decoded image that would look like real content. The inverse DCT,
+/// chroma upsampling and color conversion follow libjpeg-turbo's defaults,
+/// so decoded pixels match what it produces.
 ///
 /// `scale: .eighth` decodes only each 8x8 block's DC coefficient (its mean),
 /// skipping every inverse DCT and returning a 1/8-size image. That's the
@@ -235,6 +234,11 @@ public enum JPEGDecoder {
             guard (1...4).contains(horizontal), (1...4).contains(vertical) else { throw JPEGDecodingError.corrupt("bad sampling factors") }
             components.append(Component(id: Int(segment[base]), horizontal: horizontal, vertical: vertical, quantTable: Int(segment[base + 2])))
         }
+        let maxHorizontal = components.map(\.horizontal).max() ?? 1
+        let maxVertical = components.map(\.vertical).max() ?? 1
+        guard count == 1 || components.allSatisfy({ maxHorizontal % $0.horizontal == 0 && maxVertical % $0.vertical == 0 }) else {
+            throw JPEGDecodingError.unsupported("chroma subsampled by a fractional ratio")
+        }
         return Frame(width: width, height: height, components: components)
     }
 
@@ -411,14 +415,20 @@ public enum JPEGDecoder {
             let height = (frame.height + divisor - 1) / divisor
             let single = frame.components.count == 1
 
-            /// Row `y` of `component`, scaled up to the full image width.
+            /// Row `y` of `component`, upsampled to the full image width.
             func row(_ component: Int, _ y: Int, into buffer: inout [UInt8]) {
                 let c = frame.components[component]
                 let horizontal = single ? 1 : c.horizontal
                 let vertical = single ? 1 : c.vertical
-                let planeRow = (y * vertical / maxVertical) * planeWidths[component]
-                for x in 0..<width {
-                    buffer[x] = planes[component][planeRow + x * horizontal / maxHorizontal]
+                let sampleWidth = ((frame.width * horizontal + maxHorizontal - 1) / maxHorizontal + divisor - 1) / divisor
+                let sampleHeight = ((frame.height * vertical + maxVertical - 1) / maxVertical + divisor - 1) / divisor
+                let stride = planeWidths[component]
+                planes[component].withUnsafeBufferPointer { plane in
+                    buffer.withUnsafeMutableBufferPointer { destination in
+                        guard let source = plane.baseAddress, let output = destination.baseAddress else { return }
+                        JPEGUpsampling.row(y, plane: source, stride: stride, sampleWidth: sampleWidth, sampleHeight: sampleHeight,
+                                           factorX: maxHorizontal / horizontal, factorY: maxVertical / vertical, width: width, output: output)
+                    }
                 }
             }
 
