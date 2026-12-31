@@ -6,7 +6,7 @@ public enum JPEGDecodingError: Error, Equatable, CustomStringConvertible {
     /// the whole image has been decoded.
     case truncated
     /// A valid JPEG feature this decoder doesn't implement, such as
-    /// progressive or arithmetic coding.
+    /// arithmetic coding or 12-bit samples.
     case unsupported(String)
     /// Malformed data: a bad table, an invalid Huffman code, a missing
     /// restart marker.
@@ -42,13 +42,10 @@ public enum JPEGDecodingError: Error, Equatable, CustomStringConvertible {
 /// classic fast path for previews: the entropy-coded data still has to be
 /// read in full, but the output costs a fraction of a full decode.
 ///
-/// **Not used by `ImageData.load`.** `ImageDecoder` still reports JPEG
-/// pixel decoding as not implemented, so the pixel analyzers (ELA, clone,
-/// PRNU, CFA, JPEG ghost) keep treating JPEG input as metadata-only.
-/// Feeding them decoded JPEG pixels is a separate decision with visible
-/// effects on every JPEG's score. Today this decoder serves EXIF thumbnail
-/// consistency checking, which needs both the embedded thumbnail and a
-/// downscaled copy of the main image.
+/// `ImageData.load` decodes JPEG pixels with it (through `ImageDecoder`),
+/// so every pixel analyzer runs on JPEG input; a variant it doesn't handle
+/// leaves the image metadata-only. The EXIF thumbnail check also uses it,
+/// for the embedded thumbnail and a downscaled copy of the main image.
 public enum JPEGDecoder {
     public enum Scale: Sendable {
         case full

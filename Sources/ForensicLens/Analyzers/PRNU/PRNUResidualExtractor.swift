@@ -29,8 +29,11 @@
 ///
 /// Fridrich's full pipeline also Wiener-filters the residual's Fourier
 /// spectrum to flatten periodic artifacts (JPEG's 8x8 grid in particular).
-/// That's left out: this package only decodes uncompressed BMP/PPM pixels,
-/// and the step matters mainly for fingerprints built from JPEGs.
+/// That's left out. It matters mainly for JPEGs, which this package decodes
+/// since 3.7: the 8x8 grid and the quantization that comes with it weaken
+/// the sensor pattern and add a periodic pattern of their own, so on JPEG
+/// input -- strongly compressed JPEG above all -- the PRNU check is less
+/// reliable and more often reports that it couldn't assess the image.
 enum PRNUResidualExtractor {
     /// Decomposition depth. Four levels is the standard choice: it pushes
     /// the approximation subband (treated as pure content) down to 1/16

@@ -23,9 +23,10 @@ import ImageDecoding
 /// ELA, EXIF analysis, and clone detection each look at, so it catches
 /// edits that sail straight through all three of those.
 ///
-/// This only has anything to measure on a JPEG-sourced image -- other
-/// formats this package can decode (BMP, PPM/PGM) were never quantized in
-/// 8x8 DCT blocks to begin with, so there's no compression-history artifact
+/// This only has anything to measure on a JPEG-sourced image -- one that
+/// never went through JPEG (a PNG, BMP or PPM from a lossless source) was
+/// never quantized in 8x8 DCT blocks to begin with, so there's no
+/// compression-history artifact
 /// here to look for, and this analyzer reports "not applicable" rather than
 /// scoring them. The actual coefficient extraction, histogram, and
 /// periodicity math live in `DCTPeriodicityAnalysis`; this type is just the

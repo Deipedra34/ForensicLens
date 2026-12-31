@@ -5,10 +5,10 @@ import ImageDecoding
 /// The analyzed image, prepared for embedding directly in an HTML report
 /// as a base64 `data:` URI.
 ///
-/// Wherever a browser can display the original file as-is (BMP, JPEG, PNG,
-/// WebP),
-/// the original bytes are embedded untouched -- no decode/re-encode round
-/// trip, and the report shows exactly the file that was analyzed. PPM/PGM
+/// Wherever a browser can display the original file as-is (BMP, JPEG,
+/// PNG, WebP), the original bytes are embedded untouched -- no
+/// decode/re-encode round trip, and the report shows exactly the file that
+/// was analyzed. PPM/PGM
 /// are the exception: no browser renders them, so those are re-encoded
 /// from the already-decoded `PixelBuffer` into a BMP, which every major
 /// browser does render. HEIF/HEIC is treated the same way, since only
@@ -18,8 +18,9 @@ public struct EmbeddedImage: Sendable, Equatable {
     public let bytes: [UInt8]
 
     /// Pixel dimensions of the image, used as the overlay coordinate
-    /// space. `nil` when the image couldn't be decoded to pixels (baseline
-    /// JPEG -- see `ImageDecoder`); no analyzer can have produced a
+    /// space. `nil` when the image couldn't be decoded to pixels (a JPEG
+    /// variant the decoder doesn't handle, a damaged JPEG, or
+    /// `decoding.jpegPixels` turned off); no analyzer can have produced a
     /// region for such an image anyway, so the report simply shows it
     /// without an overlay layer.
     public let width: Int?
