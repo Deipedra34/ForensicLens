@@ -31,6 +31,7 @@ public struct HTMLReportGenerator: Sendable {
 
         let body = [
             header(report: report, sourcePath: sourcePath),
+            imageFacts(image),
             layerToggles(layers),
             imageStage(embedded, layers: layers),
             legend(layers),
@@ -131,6 +132,27 @@ public struct HTMLReportGenerator: Sendable {
         </div>
         </header>\(anomalyBanner)
         """
+    }
+
+    /// One line about the file itself -- format, size, and for a JPEG the
+    /// quality it was saved at -- plus a notice when its pixels couldn't be
+    /// decoded, since every score on the page then comes from metadata
+    /// checks alone.
+    func imageFacts(_ image: ImageData) -> String {
+        var facts: [String] = []
+        if let format = image.format { facts.append(format.displayName) }
+        if let pixels = image.pixels { facts.append("\(pixels.width) x \(pixels.height) px") }
+        if let estimate = image.jpegQualityEstimate {
+            facts.append(estimate.isStandardTable
+                ? "saved at quality \(estimate.quality) (estimated from its quantization table)"
+                : "saved at roughly quality \(estimate.quality) (estimated from a non-standard quantization table)")
+        }
+        var html = facts.isEmpty ? "" : "<p class=\"image-facts muted\">\(HTMLTemplate.escape(facts.joined(separator: ", ")))</p>"
+        if image.pixels == nil {
+            let reason = image.pixelDecodingFailure.map { " " + $0 } ?? ""
+            html += (html.isEmpty ? "" : "\n") + "<p class=\"card metadata-only\">Only metadata checks could run on this image, because its pixels weren't decoded.\(HTMLTemplate.escape(reason))</p>"
+        }
+        return html
     }
 
     func layerToggles(_ layers: [OverlayLayer]) -> String {
@@ -319,6 +341,8 @@ public struct HTMLReportGenerator: Sendable {
     }
 
     static let reportStyle = """
+    .image-facts { margin: 4px 2px 12px; }
+    .metadata-only { border-left: 4px solid #f59f00; }
     .report-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
     .report-header .path { margin: 0; }
     .score-block { text-align: right; }
