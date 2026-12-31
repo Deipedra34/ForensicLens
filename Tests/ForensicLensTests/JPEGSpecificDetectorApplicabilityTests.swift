@@ -42,6 +42,7 @@ final class JPEGSpecificDetectorApplicabilityTests: XCTestCase {
         // detection keep running on them.
         XCTAssertNil(ImageFormat.ppm.jpegAnalysisNotApplicableReason)
         XCTAssertNil(ImageFormat.bmp.jpegAnalysisNotApplicableReason)
+        XCTAssertNil(ImageFormat.png.jpegAnalysisNotApplicableReason)
         XCTAssertNil(ImageFormat.jpeg.jpegAnalysisNotApplicableReason)
         let image = try Fixtures.imageData(from: Fixtures.noiseBuffer(width: 128, height: 128, seed: 3))
         for analyzer in [ELAAnalyzer(), JPEGGhostAnalyzer()] as [any Analyzer] {

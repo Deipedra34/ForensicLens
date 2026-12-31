@@ -4,13 +4,16 @@
 /// what lets the whole test suite build synthetic fixtures in-process
 /// without an external image library. JPEG is decoded in pure Swift
 /// (`JPEGDecoder`); a JPEG variant it doesn't handle still loads, for
-/// metadata-only analysis. HEIF/HEIC and WebP are decoded by libheif and
+/// metadata-only analysis. PNG is decoded in pure Swift too (`PNGDecoder`,
+/// inflate included). HEIF/HEIC and WebP are decoded by libheif and
 /// libwebp, loaded at run time (see `CodecLibrary`).
 public enum ImageFormat: String, Sendable, CaseIterable {
     case bmp
     case ppm
     case pgm
     case jpeg
+    /// PNG, every color type and bit depth, interlaced or not.
+    case png
     /// HEIF and HEIC (HEVC-coded HEIF, the iPhone camera default).
     case heif
     /// WebP, lossy (VP8) or lossless (VP8L).
@@ -27,6 +30,9 @@ public enum ImageFormat: String, Sendable, CaseIterable {
         }
         if data[0] == 0xFF, data[1] == 0xD8 { // JPEG SOI marker
             return .jpeg
+        }
+        if data.starts(with: PNGDecoder.signature) {
+            return .png
         }
         if data[0] == 0x50 { // 'P'
             if data[1] == 0x36 { return .ppm } // "P6"
@@ -48,6 +54,7 @@ public enum ImageFormat: String, Sendable, CaseIterable {
         case .ppm: return "PPM"
         case .pgm: return "PGM"
         case .jpeg: return "JPEG"
+        case .png: return "PNG"
         case .heif: return "HEIF"
         case .webp: return "WebP"
         }
@@ -63,6 +70,7 @@ public enum ImageFormat: String, Sendable, CaseIterable {
         case .ppm: return ["ppm"]
         case .pgm: return ["pgm"]
         case .jpeg: return ["jpg", "jpeg"]
+        case .png: return ["png"]
         case .heif: return ["heic", "heif", "hif"]
         case .webp: return ["webp"]
         }
@@ -73,7 +81,7 @@ public enum ImageFormat: String, Sendable, CaseIterable {
     public var canCarryEXIF: Bool {
         switch self {
         case .jpeg, .heif, .webp: return true
-        case .bmp, .ppm, .pgm: return false
+        case .bmp, .ppm, .pgm, .png: return false
         }
     }
 
