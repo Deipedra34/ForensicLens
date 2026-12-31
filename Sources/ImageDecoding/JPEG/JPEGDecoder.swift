@@ -1,6 +1,6 @@
 import Foundation
 
-/// Errors from `BaselineJPEGDecoder`.
+/// Errors from `JPEGDecoder`.
 public enum JPEGDecodingError: Error, Equatable, CustomStringConvertible {
     /// The bytes don't start with a JPEG start-of-image marker.
     case notJPEG
@@ -24,7 +24,7 @@ public enum JPEGDecodingError: Error, Equatable, CustomStringConvertible {
     }
 }
 
-/// A small, self-contained baseline JPEG decoder.
+/// A small, self-contained JPEG decoder, in pure Swift.
 ///
 /// It handles the JPEGs cameras and phones write for photos and their EXIF
 /// thumbnails: baseline and extended sequential DCT (SOF0/SOF1), 8-bit
@@ -50,7 +50,7 @@ public enum JPEGDecodingError: Error, Equatable, CustomStringConvertible {
 /// effects on every JPEG's score. Today this decoder serves EXIF thumbnail
 /// consistency checking, which needs both the embedded thumbnail and a
 /// downscaled copy of the main image.
-public enum BaselineJPEGDecoder {
+public enum JPEGDecoder {
     public enum Scale: Sendable {
         case full
         /// One output pixel per 8x8 block (block means, no inverse DCT).
@@ -452,7 +452,7 @@ public enum BaselineJPEGDecoder {
                             // DC coefficient: a difference from the previous block's.
                             let size = try reader.decode(dcTable)
                             guard size <= 11 else { throw JPEGDecodingError.corrupt("bad DC coefficient") }
-                            predictors[index] += BaselineJPEGDecoder.extend(try reader.bits(size), size: size)
+                            predictors[index] += JPEGDecoder.extend(try reader.bits(size), size: size)
 
                             // AC coefficients, run-length coded; read them
                             // all even when only the DC is kept.
@@ -469,7 +469,7 @@ public enum BaselineJPEGDecoder {
                                 }
                                 k += run
                                 guard k <= 63 else { throw JPEGDecodingError.corrupt("AC coefficients past the end of a block") }
-                                let value = BaselineJPEGDecoder.extend(try reader.bits(size), size: size)
+                                let value = JPEGDecoder.extend(try reader.bits(size), size: size)
                                 if scale == .full { coefficients[zigzag[k]] = value }
                                 k += 1
                             }

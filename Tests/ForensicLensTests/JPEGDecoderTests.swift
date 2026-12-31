@@ -1,11 +1,11 @@
 import XCTest
 import ImageDecoding
 
-/// Covers `BaselineJPEGDecoder`: round trips through the test encoder (4:4:4,
+/// Covers `JPEGDecoder`: round trips through the test encoder (4:4:4,
 /// 4:2:0 with restart markers, grayscale), a JPEG written by an independent
 /// encoder (Windows' GDI+, embedded below), 1/8-scale decoding, and every
 /// way a broken or unsupported file must fail cleanly.
-final class BaselineJPEGDecoderTests: XCTestCase {
+final class JPEGDecoderTests: XCTestCase {
     // MARK: - Helpers
 
     /// A smooth RGB pattern with edges, at a size that isn't a multiple of
@@ -39,7 +39,7 @@ final class BaselineJPEGDecoderTests: XCTestCase {
 
     func testColor444RoundTrip() throws {
         let source = try pattern()
-        let decoded = try BaselineJPEGDecoder.decode(TestJPEGEncoder.encode(source, quality: 90))
+        let decoded = try JPEGDecoder.decode(TestJPEGEncoder.encode(source, quality: 90))
         XCTAssertEqual(decoded.width, 70)
         XCTAssertEqual(decoded.height, 45)
         XCTAssertEqual(decoded.channels, 3)
@@ -49,17 +49,17 @@ final class BaselineJPEGDecoderTests: XCTestCase {
     func testSubsampledColorWithRestartMarkersRoundTrip() throws {
         let source = try pattern()
         let jpeg = TestJPEGEncoder.encode(source, quality: 85, subsampled: true, restartInterval: 3)
-        let decoded = try BaselineJPEGDecoder.decode(jpeg)
+        let decoded = try JPEGDecoder.decode(jpeg)
         XCTAssertEqual(decoded.channels, 3)
         XCTAssertLessThan(meanAbsoluteDifference(decoded.pixels, source.pixels), 8, "nearest-neighbor chroma costs some color accuracy")
-        let luminance = try BaselineJPEGDecoder.decode(jpeg, output: .luminance)
+        let luminance = try JPEGDecoder.decode(jpeg, output: .luminance)
         XCTAssertEqual(luminance.channels, 1)
         XCTAssertLessThan(meanAbsoluteDifference(luminance.pixels, luma(source)), 3, "luminance isn't subsampled")
     }
 
     func testGrayscaleRoundTrip() throws {
         let source = try grayscale(pattern())
-        let decoded = try BaselineJPEGDecoder.decode(TestJPEGEncoder.encode(source, quality: 90))
+        let decoded = try JPEGDecoder.decode(TestJPEGEncoder.encode(source, quality: 90))
         XCTAssertEqual(decoded.channels, 1)
         XCTAssertLessThan(meanAbsoluteDifference(decoded.pixels, source.pixels), 2)
     }
@@ -67,8 +67,8 @@ final class BaselineJPEGDecoderTests: XCTestCase {
     func testEighthScaleIsTheBlockMeans() throws {
         let source = try pattern()
         let jpeg = TestJPEGEncoder.encode(source, quality: 90, subsampled: true)
-        let full = try BaselineJPEGDecoder.decode(jpeg, output: .luminance)
-        let eighth = try BaselineJPEGDecoder.decode(jpeg, scale: .eighth, output: .luminance)
+        let full = try JPEGDecoder.decode(jpeg, output: .luminance)
+        let eighth = try JPEGDecoder.decode(jpeg, scale: .eighth, output: .luminance)
         XCTAssertEqual(eighth.width, 9)
         XCTAssertEqual(eighth.height, 6)
         for by in 0..<5 {
@@ -82,7 +82,7 @@ final class BaselineJPEGDecoderTests: XCTestCase {
 
     func testFrameInfoReadsOnlyTheHeader() throws {
         let jpeg = TestJPEGEncoder.encode(try pattern(), quality: 90)
-        XCTAssertEqual(try BaselineJPEGDecoder.frameInfo(jpeg), BaselineJPEGDecoder.FrameInfo(width: 70, height: 45, components: 3))
+        XCTAssertEqual(try JPEGDecoder.frameInfo(jpeg), JPEGDecoder.FrameInfo(width: 70, height: 45, components: 3))
     }
 
     // MARK: - An independently encoded JPEG
@@ -137,7 +137,7 @@ final class BaselineJPEGDecoderTests: XCTestCase {
     ]
 
     func testDecodesAJPEGFromAnotherEncoder() throws {
-        let decoded = try BaselineJPEGDecoder.decode(gdiJPEG)
+        let decoded = try JPEGDecoder.decode(gdiJPEG)
         XCTAssertEqual(decoded.width, 24)
         XCTAssertEqual(decoded.height, 16)
         var expected: [UInt8] = []
@@ -146,23 +146,23 @@ final class BaselineJPEGDecoderTests: XCTestCase {
         }
         XCTAssertLessThan(meanAbsoluteDifference(decoded.pixels, expected), 6)
         let expectedBuffer = try PixelBuffer(width: 24, height: 16, channels: 3, pixels: expected)
-        let luminance = try BaselineJPEGDecoder.decode(gdiJPEG, output: .luminance)
+        let luminance = try JPEGDecoder.decode(gdiJPEG, output: .luminance)
         XCTAssertLessThan(meanAbsoluteDifference(luminance.pixels, luma(expectedBuffer)), 1.5)
     }
 
     // MARK: - Failures
 
     func testNonJPEGIsRejected() {
-        XCTAssertThrowsError(try BaselineJPEGDecoder.decode([0x42, 0x4D, 0, 0, 0, 0])) { XCTAssertEqual($0 as? JPEGDecodingError, .notJPEG) }
-        XCTAssertThrowsError(try BaselineJPEGDecoder.decode([])) { XCTAssertEqual($0 as? JPEGDecodingError, .notJPEG) }
+        XCTAssertThrowsError(try JPEGDecoder.decode([0x42, 0x4D, 0, 0, 0, 0])) { XCTAssertEqual($0 as? JPEGDecodingError, .notJPEG) }
+        XCTAssertThrowsError(try JPEGDecoder.decode([])) { XCTAssertEqual($0 as? JPEGDecodingError, .notJPEG) }
     }
 
     func testTruncatedJPEGFailsCleanly() throws {
         let jpeg = TestJPEGEncoder.encode(try pattern(), quality: 90)
         for length in [3, 40, jpeg.count / 2, jpeg.count - 3] {
-            XCTAssertThrowsError(try BaselineJPEGDecoder.decode(Array(jpeg.prefix(length))), "length \(length)")
+            XCTAssertThrowsError(try JPEGDecoder.decode(Array(jpeg.prefix(length))), "length \(length)")
         }
-        XCTAssertThrowsError(try BaselineJPEGDecoder.decode(Array(gdiJPEG.prefix(gdiJPEG.count - 40))))
+        XCTAssertThrowsError(try JPEGDecoder.decode(Array(gdiJPEG.prefix(gdiJPEG.count - 40))))
     }
 
     func testCorruptScanDataFailsCleanly() throws {
@@ -171,18 +171,18 @@ final class BaselineJPEGDecoderTests: XCTestCase {
         if let index = (2..<(jpeg.count - 1)).first(where: { jpeg[$0] == 0xFF && jpeg[$0 + 1] == 0xD0 }) {
             jpeg[index + 1] = 0xC8
         }
-        XCTAssertThrowsError(try BaselineJPEGDecoder.decode(jpeg))
+        XCTAssertThrowsError(try JPEGDecoder.decode(jpeg))
     }
 
     func testProgressiveJPEGIsUnsupported() {
         // SOI, then a progressive frame header (SOF2) for a 16x16 grayscale image.
         let progressive: [UInt8] = [0xFF, 0xD8, 0xFF, 0xC2, 0x00, 0x0B, 0x08, 0x00, 0x10, 0x00, 0x10, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9]
-        XCTAssertThrowsError(try BaselineJPEGDecoder.decode(progressive)) { error in
+        XCTAssertThrowsError(try JPEGDecoder.decode(progressive)) { error in
             XCTAssertEqual(error as? JPEGDecodingError, .unsupported("progressive JPEG"))
         }
     }
 
     func testImageWithoutScanFailsCleanly() {
-        XCTAssertThrowsError(try BaselineJPEGDecoder.decode([0xFF, 0xD8, 0xFF, 0xD9]))
+        XCTAssertThrowsError(try JPEGDecoder.decode([0xFF, 0xD8, 0xFF, 0xD9]))
     }
 }

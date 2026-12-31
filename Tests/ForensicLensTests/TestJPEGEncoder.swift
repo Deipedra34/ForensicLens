@@ -6,7 +6,7 @@ import ImageDecoding
 /// grayscale or YCbCr with 4:4:4 or 4:2:0 sampling, and optional restart
 /// markers. Test-only: the package itself never writes JPEGs. Its output
 /// was checked against an independent decoder (Windows' GDI+) while it was
-/// written, so `BaselineJPEGDecoder` isn't only tested against itself.
+/// written, so `JPEGDecoder` isn't only tested against itself.
 enum TestJPEGEncoder {
     static func encode(_ buffer: PixelBuffer, quality: Int = 90, subsampled: Bool = false, restartInterval: Int = 0) -> [UInt8] {
         let width = buffer.width

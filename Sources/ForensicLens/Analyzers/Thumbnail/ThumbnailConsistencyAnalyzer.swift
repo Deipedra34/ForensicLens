@@ -9,7 +9,7 @@ import ImageDecoding
 /// assembled from two sources.
 ///
 /// The thumbnail comes from IFD1 via the same `ExifReader` metadata
-/// analysis uses, and is decoded with `BaselineJPEGDecoder` (luminance
+/// analysis uses, and is decoded with `JPEGDecoder` (luminance
 /// only). A JPEG main image is decoded the same way, at 1/8 scale whenever
 /// that's still at least as large as the thumbnail, which skips nearly all
 /// of the decoding work; a HEIF or WebP main image is already decoded, and
@@ -86,7 +86,7 @@ public struct ThumbnailConsistencyAnalyzer: Analyzer {
 
         let thumbnailPlane: PRNUPlane
         do {
-            thumbnailPlane = PRNUPlane.luminance(of: try BaselineJPEGDecoder.decode(thumbnailJPEG, output: .luminance))
+            thumbnailPlane = PRNUPlane.luminance(of: try JPEGDecoder.decode(thumbnailJPEG, output: .luminance))
         } catch {
             return notApplicable("The EXIF thumbnail couldn't be decoded (\(error)).")
         }
@@ -162,9 +162,9 @@ public struct ThumbnailConsistencyAnalyzer: Analyzer {
         if let pixels = image.pixels {
             return (PRNUPlane.luminance(of: pixels), pixels.width, pixels.height)
         }
-        let frame = try BaselineJPEGDecoder.frameInfo(image.rawBytes)
+        let frame = try JPEGDecoder.frameInfo(image.rawBytes)
         let eighthIsEnough = frame.width / 8 >= content.width && frame.height / 8 >= content.height
-        let decoded = try BaselineJPEGDecoder.decode(image.rawBytes, scale: eighthIsEnough ? .eighth : .full, output: .luminance)
+        let decoded = try JPEGDecoder.decode(image.rawBytes, scale: eighthIsEnough ? .eighth : .full, output: .luminance)
         return (PRNUPlane.luminance(of: decoded), frame.width, frame.height)
     }
 
